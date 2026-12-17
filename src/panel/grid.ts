@@ -25,6 +25,8 @@ const svg = 'http://www.w3.org/2000/svg';
 
 const gap = 8;
 
+const defaultSize = 128;
+
 const sizeStep = 32;
 
 const minSize = 64;
@@ -109,7 +111,7 @@ export class Grid {
 
   private tiles = new Map<string, HTMLButtonElement>();
 
-  private preferredSize = 128;
+  private preferredSize = defaultSize;
 
   private size = this.preferredSize;
 
@@ -204,24 +206,32 @@ export class Grid {
 
     this.larger.onclick = () => this.resize(this.preferredSize + sizeStep);
 
+    const ctrlOnly = (event: KeyboardEvent | WheelEvent) =>
+      event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey;
+
     let previous: HTMLButtonElement | undefined;
     let lastWheel = 0;
     let distance = 0;
+
+    // Scrolling over the gallery can leave keyboard focus on the panel body.
+    window.addEventListener('keydown', (event) => {
+
+      if (ctrlOnly(event) && event.key === '0') {
+        event.preventDefault();
+        previous = undefined;
+        this.resize(defaultSize);
+      }
+    });
 
     this.viewport.addEventListener(
       'wheel',
       (event) => {
 
-        if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.buttons) {
+        const delta = event.deltaY;
+
+        if (!ctrlOnly(event) || event.buttons || !delta) {
           previous = undefined;
 
-          return;
-        }
-
-        // Shift can redirect a vertical wheel movement to the horizontal axis.
-        const delta = event.deltaY || event.deltaX;
-
-        if (!delta) {
           return;
         }
 
@@ -260,7 +270,8 @@ export class Grid {
 
     this.preferredSize = Math.max(minSize, preferred);
 
-    const size = Math.min(available, this.preferredSize);
+    // Limit zoom-in to the panel width, but let a narrower panel pan across a zoomed image.
+    const size = Math.min(this.preferredSize, Math.max(available, this.size));
 
     const columns = Math.max(1, Math.floor((available + gap) / (size + gap)));
 

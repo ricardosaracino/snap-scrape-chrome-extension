@@ -34,7 +34,9 @@ Open Snap Scrape from the Chrome toolbar to see images from the current tab in a
 
 Prefer to review first? Turn on Batch Mode. Pick individual photos or use Select All and Deselect All. On X and Twitter, photos fill one continuous grid. On pages with post headings, click a heading to select the whole post. Check the selected count, then click Download. Images discovered later wait for the next batch.
 
-Scroll the source page to find more images. Use the minus and plus buttons to resize thumbnails, or hold Shift while scrolling over the gallery. Refresh rescans the page while keeping your place. Each tab has its own gallery and selection.
+Scroll the source page to find more images. Refresh rescans the page while keeping your place. Each tab has its own gallery and selection.
+
+Resize thumbnails with the minus and plus buttons, or hold Ctrl and scroll over the gallery. Scroll up to zoom in or down to zoom out. Press Ctrl + 0 in the panel to reset to 100%. If a thumbnail is wider than the panel, hold Shift and scroll to move left or right.
 
 Open Settings to start from the bottom, skip images under 300 pixels wide or tall, or create a folder for each author. In Batch Mode you can also select new images automatically and download one file at a time. Green checks mark saved files, orange triangles mark skips, and red crosses mark failures. Retry downloads only the failed images.
 
@@ -81,7 +83,7 @@ Review the current checkbox definitions and certify the declarations as the publ
 No Snap Scrape account, payment or credentials are needed. Use a normal web page with several HTTPS images you have permission to save.
 
 1. Open **Snap Scrape** from the toolbar. Leave **Batch Mode** off. Click one thumbnail and wait for a green check.
-2. Hold **Shift** over the grid and scroll up and down to resize thumbnails. The **−** and **+** buttons do the same. Click **Refresh** to rescan the page.
+2. Widen the panel. Hold **Ctrl** and scroll over the grid, down to zoom out and up to zoom in. Once a thumbnail fills the width, narrow the panel and use **Shift + scroll** to move left or right. Press **Ctrl + 0** in the panel to reset to 100%. Click **Refresh** to rescan the page.
 3. Turn on **Batch Mode**. Select two more images. The count at the top left changes, and the files wait for you to click **Download**.
 4. Open **Settings** with the three dots at the top right. Enable **Sequential download** and **Folder per handle**, then close Settings. Click **Download** at the lower right. Check the green marks, folder and filenames in Chrome’s downloads.
 5. Close and reopen the panel in the same tab. The batch selection should still be there. Click **Private by design** at the bottom left to open the offline privacy policy.

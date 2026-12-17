@@ -79,6 +79,7 @@ header .heading {
 .gallery-controls {
   position: sticky;
   top: 5px;
+  left: 0;
   z-index: 1;
   display: flex;
   align-items: flex-start;
@@ -295,8 +296,7 @@ body:has(#options-menu:popover-open) #options {
 #viewport {
   position: relative;
   user-select: none;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: auto;
   overflow-anchor: none;
   scroll-padding-top: 43px;
   scrollbar-gutter: stable;
@@ -350,6 +350,7 @@ body:has(#advanced-mode:checked) #viewport {
 
 #rows {
   position: relative;
+  min-width: calc(var(--thumb) + 24px);
 }
 
 .selection-box {

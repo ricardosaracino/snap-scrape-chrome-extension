@@ -48,7 +48,7 @@
   </label>
   <div id="loading" role="progressbar" aria-label="Loading images"></div>
 </header>
-<main id="viewport" aria-label="Image gallery" aria-busy="true" tabindex="0">
+<main id="viewport" aria-label="Image gallery" aria-busy="true" aria-keyshortcuts="Control+0" tabindex="0">
   <div class="gallery-controls">
     <div class="actions" role="group" aria-label="Gallery controls">
       <div class="tools" role="group" aria-label="Image selection">
@@ -59,12 +59,13 @@
       </div>
       <div class="thumbnail-size" role="group" aria-label="Thumbnail size">
         <button id="smaller" type="button" aria-label="Smaller thumbnails"
-                title="Smaller thumbnails (Shift + scroll down)">
+                title="Smaller thumbnails (Ctrl + scroll down). Press Ctrl + 0 to reset to 100%.">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 12h14"/>
           </svg>
         </button>
-        <button id="larger" type="button" aria-label="Larger thumbnails" title="Larger thumbnails (Shift + scroll up)">
+        <button id="larger" type="button" aria-label="Larger thumbnails"
+                title="Larger thumbnails (Ctrl + scroll up). Press Ctrl + 0 to reset to 100%.">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 12h14M12 5v14"/>
           </svg>

@@ -105,6 +105,42 @@ async function checkThumbnailSize(panel) {
   assert.equal(await columns(), initial);
 }
 
+async function checkScrollShortcuts(panel) {
+  const wheel = async (modifiers, deltaY) => panel.send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel', ...await center(panel, '#viewport'), deltaX: 0, deltaY, modifiers,
+  });
+  const size = () => panel.inspect('document.querySelector(".tile").offsetWidth');
+  const left = () => panel.inspect('document.querySelector("#viewport").scrollLeft');
+
+  await wheel(ctrl, -100);
+  await until(async () => await size() === 160, 'Ctrl + scroll up enlarges thumbnails');
+  await wheel(ctrl, 100);
+  await until(async () => await size() === 128, 'Ctrl + scroll down shrinks thumbnails');
+
+  // Narrow the panel around an enlarged image so Chrome has room to scroll horizontally.
+  const width = await panel.inspect('innerWidth');
+  for (let i = 0; i < 7; i++) {
+    await panel.click('#larger');
+  }
+  await panel.size(318);
+  const refresh = await center(panel, '#refresh');
+  await wheel(shift, 100);
+  await until(async () => await left() > 0, 'Shift + scroll down moves right');
+  assert.deepEqual(await center(panel, '#refresh'), refresh);
+  await wheel(shift, -100);
+  await until(async () => await left() === 0, 'Shift + scroll up moves left');
+  assert.equal(await size(), 352);
+  assert.equal(await panel.inspect('document.querySelector("#viewport").scrollTop'), 0);
+
+  for (const type of ['keyDown', 'keyUp']) {
+    await panel.send('Input.dispatchKeyEvent', {
+      type, code: 'Digit0', key: '0', windowsVirtualKeyCode: 48, modifiers: ctrl,
+    });
+  }
+  assert.equal(await size(), 128, 'Ctrl + 0 restores 100%');
+  await panel.size(width);
+}
+
 function posts(from, end) {
   return Array.from({ length: end - from }, (_, index) => {
     const post = from + index;
@@ -397,6 +433,7 @@ test(
     assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
     await panel.toggleOptions('#auto-select');
     await checkThumbnailSize(panel);
+    await checkScrollShortcuts(panel);
     const tileState = () => panel.inspect(`(() => {
       const tile = document.querySelector('button.tile');
       const image = tile.querySelector('img');

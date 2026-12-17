@@ -34,8 +34,10 @@ Scroll the **source page** to discover more images. Scroll the **side panel** to
 | Drag                             | Replace the selection with the images inside the box. Drag near the top or bottom to scroll.                                           |
 | **Shift-drag**                   | Add the images in the box to your selection.                                                                                           |
 | **Ctrl-drag** or **⌘-drag**      | Toggle each image inside the box.                                                                                                      |
-| **Shift + scroll** over the grid | Scroll up to enlarge thumbnails or down to shrink them.                                                                                |
-| **−** or **+**                   | Change thumbnail size in 32 px steps, starting at 128 px. The minimum is 64 px and the panel width limits the maximum.                 |
+| **Ctrl + scroll** over the grid  | Scroll up to zoom in or down to zoom out.                                                                                              |
+| **Ctrl + 0** in the side panel   | Reset thumbnails to 100% (128 px).                                                                                                     |
+| **Shift + scroll** over the grid | Scroll up to move left or down to move right when a thumbnail is wider than the panel.                                                 |
+| **−** or **+**                   | Resize thumbnails in 32 px steps, from 64 px up to the panel width. Narrowing the panel keeps your zoom level.                         |
 | **Refresh** (circular arrow)     | Rescan the same feed while keeping the selection and scroll position.                                                                  |
 
 ## Batch Mode

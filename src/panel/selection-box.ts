@@ -30,13 +30,17 @@ export function bindSelectionBox(
 
     const bounds = viewport.getBoundingClientRect();
 
-    const startX = down.clientX - bounds.left;
+    const downX = down.clientX - bounds.left;
 
-    const startY = down.clientY - bounds.top + viewport.scrollTop;
+    const downY = down.clientY - bounds.top;
 
-    if (startX >= viewport.clientWidth) {
+    if (downX >= viewport.clientWidth || downY >= viewport.clientHeight) {
       return;
     }
+
+    const startX = downX + viewport.scrollLeft;
+
+    const startY = downY + viewport.scrollTop;
 
     cancel?.();
 
@@ -70,12 +74,14 @@ export function bindSelectionBox(
         viewport.scrollTop += speed;
       }
 
+      const endX = x + viewport.scrollLeft;
+
       const endY = y + viewport.scrollTop;
 
       const rect = new DOMRect(
-        Math.min(startX, x),
+        Math.min(startX, endX),
         Math.min(startY, endY),
-        Math.max(1, Math.abs(x - startX)),
+        Math.max(1, Math.abs(endX - startX)),
         Math.max(1, Math.abs(endY - startY)),
       );
 
