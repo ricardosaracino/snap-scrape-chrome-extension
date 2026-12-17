@@ -1,0 +1,159 @@
+import { type Media } from '../model';
+import {
+  absolute,
+  context,
+  direct,
+  imageSize,
+  pathKey,
+  regions,
+  responsiveSources,
+  text,
+  type Found,
+  type Site,
+} from './common';
+
+const containers =
+  'article, [role="article"], .gallery, [data-gallery], [role="group"], section, figure';
+
+// Different images can share a path. Keep their full URLs out of persisted download keys.
+const sourceIds = new Map<string, string>();
+
+const previous = new WeakMap<HTMLImageElement, { path: string; id: string }>();
+
+function imageId(image: HTMLImageElement, url: string, source = url) {
+
+  const path = pathKey(source);
+
+  const last = previous.get(image);
+
+  // A signed URL can refresh in place without changing the selected image.
+  const id = sourceIds.get(url) ?? (last?.path === path ? last.id : `src-${sourceIds.size}`);
+
+  sourceIds.set(url, id);
+
+  previous.set(image, { path, id });
+
+  return id;
+}
+
+function media(image: HTMLImageElement, position: number): Media | undefined {
+
+  // currentSrc can change as a picture loads or the viewport changes. Keep its selection.
+  const source =
+    absolute(image.dataset.src ?? image.dataset.lazySrc) ??
+    absolute(image.getAttribute('src')) ??
+    responsiveSources(image).at(-1)?.url ??
+    absolute(image.dataset.original);
+
+  const thumbnail = absolute(image.currentSrc) ?? source;
+
+  if (!thumbnail) {
+    return;
+  }
+
+  return {
+    id: image.dataset.mediaId || image.id || imageId(image, thumbnail, source),
+    position,
+    thumbnail,
+    ...imageSize(image, thumbnail),
+    candidates: [thumbnail],
+  };
+}
+
+function groupFor(image: HTMLImageElement) {
+
+  const container = image.closest(containers);
+
+  const article = image.closest('article,[role="article"],.gallery,[data-gallery],section');
+
+  const heading = article?.querySelector('h1,h2,h3,h4,[role="heading"]');
+
+  const caption = container?.querySelector('figcaption,[data-caption]');
+
+  const group = heading ? article : caption ? container : undefined;
+
+  const title = text(heading) || text(caption) || document.title || 'Images';
+
+  const link = group?.querySelector<HTMLAnchorElement>('a[rel="bookmark"],h1 a,h2 a,h3 a');
+
+  const permalink = absolute(link?.getAttribute('href'));
+
+  const id = group ? group.id || (permalink && pathKey(permalink)) || title : 'page';
+
+  return { group, title, permalink, id };
+}
+
+export const generic: Site = {
+  match: (url) => /^https?:$/.test(url.protocol),
+  create(url) {
+
+    const handle =
+      document.querySelector<HTMLMetaElement>('meta[name="author"]')?.content?.trim() ||
+      url.hostname;
+
+    const mounted = new Map<string, WeakRef<HTMLImageElement>>();
+
+    return {
+      context: context('generic', url, handle),
+      supported: true,
+      region: (element) =>
+        element.closest('article,[role="article"],.gallery,[data-gallery],section') ??
+        element.closest('figure,main,[role="main"]') ??
+        element,
+      discover(root) {
+
+        const groups = new Map<string, Found>();
+
+        const seen = new Set<string>();
+
+        const images = regions(root, 'img') as HTMLImageElement[];
+
+        for (const image of images) {
+          const { group, title, permalink, id } = groupFor(image);
+
+          const existing = groups.get(id);
+
+          const item = media(image, existing?.images.length ?? 0);
+
+          if (!item) {
+            continue;
+          }
+
+          const key = JSON.stringify([id, item.id]);
+
+          if (seen.has(key)) {
+            // A shared placeholder may later load a different picture.
+            previous.delete(image);
+
+            continue;
+          }
+
+          seen.add(key);
+
+          const post: Found = existing ?? {
+            anchor: group ?? image,
+            id,
+            title,
+            permalink,
+            author: handle,
+            images: [],
+          };
+
+          post.images.push(item);
+          mounted.set(key, new WeakRef(image));
+          groups.set(id, post);
+        }
+
+        return [...groups.values()];
+      },
+      resolve(item, signal) {
+
+        const image = mounted.get(item.key)?.deref();
+
+        const latest = image?.isConnected && media(image, item.position);
+
+        return direct(latest && latest.id === item.id ? { ...item, ...latest } : item, signal);
+      },
+    };
+  },
+};

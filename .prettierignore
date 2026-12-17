@@ -1,0 +1,23 @@
+# Dependencies, generated output, and caches
+node_modules/
+.angular/
+coverage/
+dist/
+release/
+out-tsc/
+tmp/
+bazel-out/
+
+# Managed by npm
+package-lock.json
+
+# Keep HTML template whitespace as written
+*.html
+
+# Preserve test spacing while ESLint checks the code
+*.spec.*
+*.test.*
+!tsconfig.spec.json
+test/
+tests/
+__tests__/

@@ -1,0 +1,228 @@
+export type Mode = 'sequential' | 'parallel';
+
+export const parallelLimit = 12;
+
+export interface DownloadOptions {
+  onDemand?: boolean;
+  ignoreSmall?: boolean;
+  bottomUp?: boolean;
+  handleFolder?: boolean;
+}
+
+export const minImageSize = 300;
+
+export function isSmall(width?: number, height?: number) {
+
+  return !!width && !!height && (width < minImageSize || height < minImageSize);
+}
+
+export type Result = 'saved' | 'skipped' | 'failed';
+
+export interface Source {
+  adapter: string;
+  url: string;
+  feed: string;
+  handle: string;
+  session: string;
+  revision: string;
+}
+
+export interface Target {
+  tabId: number;
+  documentId: string;
+  source: Source;
+}
+
+export interface Media {
+  id: string;
+  position: number;
+  thumbnail: string;
+  width?: number;
+  height?: number;
+  candidates?: string[];
+  previewOnly?: boolean;
+}
+
+export interface Post<T = Media> {
+  id: string;
+  title: string;
+  author: string;
+  permalink?: string;
+  images: T[];
+}
+
+export interface Item extends Media {
+  key: string;
+  post: string;
+  selected: boolean;
+  thumbnailIsFile?: boolean;
+  result?: Result;
+  reason?: string;
+}
+
+export type Group = Post<Item>;
+
+export type Resolution = (
+  | { kind: 'ready'; url: string; width: number; height: number; author?: string }
+  | { kind: 'noHighRes' | 'cancelled' | 'unavailable' | 'error'; reason?: string }
+  ) & {
+  diagnostics?: { previewOnly: boolean; thumbnail: string; candidates: string[] };
+};
+
+export function logPath(url: string) {
+
+  // Signed image URLs can carry access tokens in the query string.
+  return url.split(/[?#]/, 1)[0];
+}
+
+export interface Progress {
+  id: string;
+  tabId: number;
+  onDemand?: boolean;
+  total: number;
+  saved: number;
+  failed: number;
+  skipped: number;
+  active: number;
+  cancelling: boolean;
+  done: boolean;
+}
+
+export type Selection = { type: 'select'; selected: boolean; post?: string; keys?: string[] };
+
+export interface ScrollAnchor {
+  post: string;
+  key?: string;
+  offset: number;
+}
+
+export type GalleryAction =
+  Selection | { type: 'autoSelect'; enabled: boolean } | { type: 'scroll'; anchor: ScrollAnchor };
+
+export type ResultUpdate = {
+  type: 'result';
+  session: string;
+  key: string;
+  result?: Result;
+  reason?: string;
+};
+
+export type FeedUpdate =
+  | {
+  type: 'feed';
+  source: Source;
+  groups: Group[];
+  order: string[];
+  autoSelect: boolean;
+  anchor?: ScrollAnchor;
+  message: string;
+  reset: boolean;
+}
+  | ResultUpdate;
+
+export type WorkerRequest =
+  | { type: 'begin'; target: Target; keys: string[]; mode: Mode; options: DownloadOptions }
+  | { type: 'cancel'; id: string }
+  | { type: 'progress' };
+
+export type PageRequest =
+  | { type: 'verify'; source: Source; keys: string[] }
+  | { type: 'resolve'; session: string; revision: string; batch: string; key: string }
+  | { type: 'abort'; batch: string }
+  | ResultUpdate;
+
+export function fromWorker(sender: chrome.runtime.MessageSender) {
+
+  return (
+    sender.id === chrome.runtime.id &&
+    !sender.tab &&
+    !sender.documentId &&
+    (!sender.url || sender.url === chrome.runtime.getURL('worker.js'))
+  );
+}
+
+export function panelPath(tabId: number) {
+
+  return `panel.html?tabId=${tabId}`;
+}
+
+export function optionsKey(tabId: number) {
+
+  return `options:${tabId}`;
+}
+
+export function panelTabId(url?: string) {
+
+  if (!url) {
+    return;
+  }
+
+  const tabId = Number(URL.parse(url)?.searchParams.get('tabId'));
+
+  return Number.isInteger(tabId) && tabId > 0 && url === chrome.runtime.getURL(panelPath(tabId))
+    ? tabId
+    : undefined;
+}
+
+export function webUrl(value: unknown, base?: string): string | undefined {
+
+  if (typeof value !== 'string' || !value || value.startsWith('#')) {
+    return;
+  }
+
+  try {
+
+    const url = new URL(value, base);
+
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) {
+      return url.href;
+    }
+
+  } catch {
+
+    return;
+  }
+
+  return;
+}
+
+// Image URLs may include signed access tokens. Never request them over
+// plaintext HTTP outside the local machine, even on an HTTP source page.
+export function imageUrl(value: unknown) {
+
+  const url = webUrl(value);
+
+  if (url?.startsWith('http:') && !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+    return;
+  }
+
+  return url;
+}
+
+export function imageFormat(value: string): string | undefined {
+
+  const ext = value
+    .toLowerCase()
+    .replace(/^image\//, '')
+    .split(';')[0];
+
+  if (ext === 'jpeg' || ext === 'pjpeg') {
+    return 'jpg';
+  }
+
+  if (ext === 'svg+xml') {
+    return 'svg';
+  }
+
+  return /^(jpg|png|webp|gif|avif|bmp|tiff?|jxl|heic|heif|apng|svg)$/.test(ext) ? ext : undefined;
+}
+
+export function urlFormat(value: string): string | undefined {
+
+  const url = new URL(value);
+
+  return (
+    imageFormat(url.searchParams.get('format') ?? '') ??
+    imageFormat(url.pathname.split('.').pop() ?? '')
+  );
+}

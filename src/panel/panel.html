@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Snap Scrape</title>
+  <link rel="stylesheet" href="styles.css"/>
+  <script src="index.ts" defer></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="saved" viewBox="0 0 24 24">
+    <path d="m4 12 5 5L20 6"/>
+  </symbol>
+  <symbol id="failed" viewBox="0 0 24 24">
+    <path d="m5 5 14 14M19 5 5 19"/>
+  </symbol>
+  <symbol id="skipped" viewBox="0 0 24 24">
+    <path fill="currentColor" stroke-width="2" d="M10.7 3.7q1.3-2.4 2.6 0l9 15.4q1 2-1.5 2H3.2q-2.5 0-1.5-2Z"/>
+    <path stroke="#18181b" stroke-width="2.5" d="M12 9v4m0 4v.05"/>
+  </symbol>
+</svg>
+<header>
+  <div class="heading">
+    <h1>Snap Scrape</h1>
+    <div class="panel-controls">
+      <button id="options" class="icon" type="button" aria-label="Settings" title="Settings"
+              popovertarget="options-menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <g fill="currentColor" stroke="none">
+            <circle cx="12" cy="5" r="2.25"/>
+            <circle cx="12" cy="12" r="2.25"/>
+            <circle cx="12" cy="19" r="2.25"/>
+          </g>
+        </svg>
+      </button>
+      <button id="close" class="icon" type="button" aria-label="Close Snap Scrape" title="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <use href="#failed"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+  <p id="summary" role="status"><span>0 selected</span> · <span>0 saved</span> · <span>0 failed</span></p>
+  <label class="advanced-mode">
+    <span>Batch Mode</span>
+    <input id="advanced-mode" class="switch" type="checkbox" role="switch" disabled=""/>
+  </label>
+  <div id="loading" role="progressbar" aria-label="Loading images"></div>
+</header>
+<main id="viewport" aria-label="Image gallery" aria-busy="true" tabindex="0">
+  <div class="gallery-controls">
+    <div class="actions" role="group" aria-label="Gallery controls">
+      <div class="tools" role="group" aria-label="Image selection">
+        <button id="all" type="button" disabled>Select All</button>
+        <span class="divider" aria-hidden="true"></span>
+        <button id="none" type="button" disabled>Deselect All</button>
+        <span class="divider" aria-hidden="true"></span>
+      </div>
+      <div class="thumbnail-size" role="group" aria-label="Thumbnail size">
+        <button id="smaller" type="button" aria-label="Smaller thumbnails"
+                title="Smaller thumbnails (Shift + scroll down)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12h14"/>
+          </svg>
+        </button>
+        <button id="larger" type="button" aria-label="Larger thumbnails" title="Larger thumbnails (Shift + scroll up)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12h14M12 5v14"/>
+          </svg>
+        </button>
+      </div>
+      <span class="divider" aria-hidden="true"></span>
+      <button id="refresh" class="icon" type="button" aria-label="Refresh" title="Refresh">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 10a9 9 0 0 1 15-5l3 3M21 3v5h-5m5 6a9 9 0 0 1-15 5l-3-3m0 5v-5h5"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+  <p id="message" role="status">Scanning the page…</p>
+  <div id="rows"></div>
+</main>
+<button id="download" type="button" title="Download selected images" disabled>
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/>
+  </svg>
+  Download
+</button>
+<p id="toast" role="status"></p>
+<footer>
+  <a id="privacy" href="privacy.html" target="_blank" rel="noopener noreferrer"
+     aria-label="Private by design, privacy policy (opens in a new tab)" title="Privacy Policy (opens in a new tab)">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="5" y="10" width="14" height="11" rx="2"/>
+      <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1"/>
+    </svg>
+    Private by design
+  </a>
+  <button id="retry" type="button" title="Retry failed downloads" hidden disabled>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/>
+    </svg>
+    Retry
+  </button>
+  <span id="version"></span>
+</footer>
+<section id="options-menu" popover="auto" aria-labelledby="options-title">
+  <div class="heading">
+    <h2 id="options-title">Settings</h2>
+    <button id="close-options" class="icon" type="button" aria-label="Close settings"
+            popovertarget="options-menu" popovertargetaction="hide">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <use href="#failed"/>
+      </svg>
+    </button>
+  </div>
+  <label>
+    <span>Select new images<small>Automatically select new images in Batch Mode. Your current selections stay the same.</small></span>
+    <input id="auto-select" class="switch" type="checkbox" role="switch" disabled=""/>
+  </label>
+  <label>
+    <span>Sequential download<small id="mode-description"></small></span>
+    <input id="sequential" class="switch" type="checkbox" role="switch"/>
+  </label>
+  <label>
+    <span>Bottom up<small id="order-description"></small></span>
+    <input id="bottom-up" class="switch" type="checkbox" role="switch"/>
+  </label>
+  <label>
+    <span>Ignore small images<small id="size-description"></small></span>
+    <input id="ignore-small" class="switch" type="checkbox" role="switch"/>
+  </label>
+  <label>
+    <span>Folder per handle<small>Save each author’s images in a folder named after their handle.</small></span>
+    <input id="handle-folder" class="switch" type="checkbox" role="switch"/>
+  </label>
+</section>
+<dialog id="download-progress" aria-labelledby="progress-title">
+  <div class="heading">
+    <h2 id="progress-title">Downloading</h2>
+    <button id="dismiss" type="button" aria-label="Cancel downloads" title="Cancel downloads">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <use href="#failed"/>
+      </svg>
+    </button>
+  </div>
+  <progress id="progress" aria-label="Finished images" max="1" value="0"></progress>
+  <p id="statistics" role="status"></p>
+  <button id="cancel" type="button" autofocus>Cancel</button>
+</dialog>
+<dialog id="confirm-on-demand" aria-labelledby="on-demand-title" aria-describedby="on-demand-message">
+  <h2 id="on-demand-title">Turn off Batch Mode?</h2>
+  <p id="on-demand-message">This will deselect all selected images</p>
+  <form method="dialog">
+    <button type="submit" value="cancel" autofocus>Cancel</button>
+    <button type="submit" value="continue">Continue</button>
+  </form>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,538 @@
+import { choose } from './adapters';
+import { type Adapter, type Found } from './adapters/common';
+import { Gallery } from './gallery';
+import {
+  fromWorker,
+  panelTabId,
+  type FeedUpdate,
+  type GalleryAction,
+  type Group,
+  type PageRequest,
+  type Resolution,
+  type ScrollAnchor,
+  type Source,
+} from './model';
+
+interface Session {
+  id: string;
+  gallery: Gallery;
+  anchor?: ScrollAnchor;
+}
+
+function token() {
+
+  return crypto.getRandomValues(new Uint32Array(4)).join('-');
+}
+
+function install() {
+
+  const panels = new Set<chrome.runtime.Port>();
+
+  const sessions = new Map<string, Session>();
+
+  const anchors = new Map<string, WeakRef<Element>>();
+
+  const pending = new Set<Element>();
+
+  const jobs = new Map<string, Set<AbortController>>();
+
+  let tabId: number | undefined;
+  let revision: AbortController;
+  let source: Source;
+  let adapter: Adapter;
+  let session: Session;
+  let gallery: Gallery;
+  let timer: number | undefined;
+  let previous = new WeakMap<Element, Group>();
+
+  function blocked() {
+
+    if (
+      document
+        .querySelector('input[type="password"]:not([hidden]),form[action*="login"]')
+        ?.getClientRects().length
+    ) {
+      return 'Sign in on the page, then refresh.';
+    }
+
+    if (/^(Just a moment|Access denied|Verify you are human)/i.test(document.title)) {
+      return 'Complete the site’s access check on the page, then refresh.';
+    }
+
+    return adapter.notice?.();
+  }
+
+  function message() {
+
+    const reason = blocked();
+
+    if (reason) {
+      return reason;
+    }
+
+    return gallery.items.size ? '' : 'No accessible images yet. Scroll the page or refresh.';
+  }
+
+  function publish(update: FeedUpdate) {
+
+    for (const port of panels) {
+      port.postMessage(update);
+    }
+  }
+
+  function sendGroups(groups: Group[], reset = false) {
+
+    if (panels.size) {
+      // Full URLs used for resolution stay in the content script.
+      const data = groups.map((group) => ({
+        ...group,
+        images: group.images.map(({ candidates, ...item }) => ({
+          ...item,
+          thumbnailIsFile: candidates?.length === 1 && candidates[0] === item.thumbnail,
+        })),
+      }));
+
+      publish({
+        type: 'feed',
+        source,
+        groups: data,
+        reset,
+        order: gallery.order,
+        autoSelect: gallery.autoSelect,
+        anchor: reset ? session.anchor : undefined,
+        message: message(),
+      });
+    }
+  }
+
+  function merge(posts: Found[], reset = false) {
+
+    for (const post of posts) {
+      if (!anchors.get(post.id)?.deref()?.isConnected) {
+        anchors.set(post.id, new WeakRef(post.anchor));
+      }
+    }
+
+    const mounted = Array.from(anchors, ([id, ref]) => ({ id, element: ref.deref() })).filter(
+      (pair): pair is { id: string; element: Element } => !!pair.element?.isConnected,
+    );
+
+    mounted.sort((a, b) => {
+
+      if (a.element === b.element) {
+        return 0;
+      }
+
+      const visual = adapter.compare?.(a.element, b.element);
+
+      if (visual) {
+        return visual;
+      }
+
+      return a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING
+        ? -1
+        : 1;
+    });
+
+    const changed = gallery.merge(
+      posts.map(({ id, title, permalink, author, images }) => ({
+        id,
+        title,
+        permalink,
+        author,
+        images,
+      })),
+      mounted.map(({ id }) => id),
+    );
+
+    sendGroups(reset ? [...gallery.groups.values()] : changed, reset);
+  }
+
+  function scan(roots: ParentNode[], reset = false) {
+
+    const posts = blocked()
+      ? []
+      : roots
+        .flatMap((root) => adapter.discover(root))
+        .filter((post) => {
+
+          const old = previous.get(post.anchor);
+
+          if (
+            old &&
+            old.id === post.id &&
+            old.title === post.title &&
+            old.images.length === post.images.length &&
+            old.images.every((image, i) => image.thumbnail === post.images[i].thumbnail)
+          ) {
+            return false;
+          }
+
+          previous.delete(post.anchor);
+
+          return true;
+        });
+
+    if (reset || posts.length || !gallery.items.size) {
+      merge(posts, reset);
+    }
+
+    if (posts.length && adapter.expand) {
+      const { signal } = revision;
+
+      const expand = adapter.expand;
+
+      const apply = (expanded: Found[]) => {
+
+        if (!signal.aborted && expanded.length) {
+          merge(expanded);
+        }
+      };
+
+      void expand(posts, reset, (remaining) => {
+
+        if (!signal.aborted) {
+          void expand(remaining, true).then(apply);
+        }
+      }).then(apply);
+    }
+  }
+
+  function scheduleScan(element: Element) {
+
+    pending.add(adapter.region?.(element) ?? element);
+
+    if (timer === undefined) {
+      timer = window.setTimeout(() => {
+
+        timer = undefined;
+
+        const roots = [...pending].filter((element) => {
+
+          if (!element.isConnected) {
+            return false;
+          }
+
+          for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+            if (pending.has(parent)) {
+              return false;
+            }
+          }
+
+          return true;
+        });
+
+        pending.clear();
+
+        if (!navigate() && roots.length) {
+          scan(roots);
+        }
+      }, 120);
+    }
+  }
+
+  const observer = new MutationObserver((records) => {
+
+    if (navigate()) {
+      return;
+    }
+
+    for (const record of records) {
+      if (record.type === 'attributes' && record.target instanceof Element) {
+        scheduleScan(record.target);
+      } else {
+        for (const node of record.addedNodes) {
+          const element = node instanceof Element ? node : node.parentElement;
+
+          if (element) {
+            scheduleScan(element);
+          }
+        }
+      }
+    }
+  });
+
+  function navigate() {
+
+    if (source && location.href === source.url) {
+      return false;
+    }
+
+    observer.disconnect();
+
+    revision?.abort();
+
+    window.clearTimeout(timer);
+
+    timer = undefined;
+
+    pending.clear();
+
+    // A SPA may change its address before replacing the old creator's feed.
+    previous = new WeakMap();
+
+    if (source && new URL(source.url).pathname !== location.pathname) {
+      for (const [id, ref] of anchors) {
+        const element = ref.deref();
+
+        const group = gallery.groups.get(id);
+
+        if (element?.isConnected && group) {
+          previous.set(element, group);
+        }
+      }
+    }
+
+    anchors.clear();
+
+    revision = new AbortController();
+
+    adapter = choose(new URL(location.href));
+
+    session = sessions.get(adapter.context.feed) ?? {
+      id: token(),
+      gallery: new Gallery(),
+    };
+
+    sessions.set(adapter.context.feed, session);
+
+    gallery = session.gallery;
+
+    source = { ...adapter.context, session: session.id, revision: token() };
+
+    // Chrome can select a responsive image after the DOM change without mutating src.
+    if (source.adapter === 'generic') {
+      document.addEventListener(
+        'load',
+        ({ target }) => {
+
+          if (target instanceof HTMLImageElement && target.matches('picture img, img[srcset]')) {
+            scheduleScan(target);
+          }
+        },
+        { capture: true, signal: revision.signal },
+      );
+    }
+
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        'src',
+        'srcset',
+        'href',
+        'data-src',
+        'data-lazy-src',
+        'data-original',
+        'data-original-url',
+        'data-srcset',
+        'data-full',
+        'data-full-url',
+        'data-full-src',
+        'data-image-id',
+        'data-media-id',
+        'data-post-id',
+        'data-preview-only',
+        'data-slide-index',
+      ],
+    });
+
+    scan([document], true);
+
+    return true;
+  }
+
+  async function resolve(request: Extract<PageRequest, { type: 'resolve' }>): Promise<Resolution> {
+
+    navigate();
+
+    const item = gallery.items.get(request.key);
+
+    if (source.session !== request.session || source.revision !== request.revision || !item) {
+      return { kind: 'unavailable', reason: 'The source changed or closed' };
+    }
+
+    const controller = new AbortController();
+
+    const active = jobs.get(request.batch) ?? new Set<AbortController>();
+
+    active.add(controller);
+
+    jobs.set(request.batch, active);
+
+    const signal = AbortSignal.any([
+      revision.signal,
+      controller.signal,
+      AbortSignal.timeout(25000),
+    ]);
+
+    try {
+
+      const result = await adapter.resolve({ ...item }, signal);
+
+      navigate();
+
+      if (request.revision !== source.revision) {
+        return { kind: 'unavailable' };
+      }
+
+      if (signal.aborted) {
+        return { kind: 'error', reason: 'Resolution stopped' };
+      }
+
+      return result.kind === 'ready'
+        ? { ...result, author: gallery.groups.get(item.post)?.author }
+        : result;
+
+    } catch {
+
+      return { kind: 'error', reason: 'Could not resolve image' };
+
+    } finally {
+
+      active.delete(controller);
+
+      if (!active.size) {
+        jobs.delete(request.batch);
+      }
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((request: PageRequest, sender, reply) => {
+
+    if (!request || !fromWorker(sender)) {
+      return false;
+    }
+
+    switch (request.type) {
+      case 'verify': {
+        navigate();
+
+        const valid =
+          source.revision === request.source.revision &&
+          source.session === request.source.session &&
+          request.keys.every((key) => gallery.items.has(key));
+
+        reply(valid ? source : null);
+
+        break;
+      }
+      case 'resolve':
+        void resolve(request).then(reply);
+        return true;
+      case 'result': {
+        const owner =
+          session?.id === request.session
+            ? session
+            : [...sessions.values()].find((entry) => entry.id === request.session);
+
+        const item = owner?.gallery.items.get(request.key);
+
+        // Most first attempts have no previous result to clear in the panel.
+        if (item && (item.result !== request.result || item.reason !== request.reason)) {
+          item.result = request.result;
+          item.reason = request.reason;
+
+          if (owner === session) {
+            publish(request);
+          }
+        }
+
+        reply(true);
+
+        break;
+      }
+      case 'abort':
+        jobs.get(request.batch)?.forEach((controller) => controller.abort());
+        reply(true);
+        break;
+    }
+
+    return false;
+  });
+
+  chrome.runtime.onConnect.addListener(async (port) => {
+
+    const panel = panelTabId(port.sender?.url);
+
+    if (
+      port.name !== 'gallery' ||
+      port.sender?.id !== chrome.runtime.id ||
+      port.sender.tab ||
+      panel === undefined
+    ) {
+      port.disconnect();
+
+      return;
+    }
+
+    let disconnected = false;
+
+    port.onDisconnect.addListener(() => {
+
+      disconnected = true;
+
+      panels.delete(port);
+    });
+
+    // Only the worker sees this document's actual tab ID in the message sender.
+    tabId ??= await chrome.runtime.sendMessage({ type: 'sourceTab' }).catch(() => undefined);
+
+    if (disconnected) {
+      return;
+    }
+
+    if (panel !== tabId) {
+      port.disconnect();
+
+      return;
+    }
+
+    panels.add(port);
+
+    port.onMessage.addListener((action: GalleryAction & { revision: string }) => {
+
+      if (navigate() || source.revision !== action.revision) {
+        return;
+      }
+
+      if (action.type === 'autoSelect') {
+        gallery.autoSelect = action.enabled;
+      } else if (action.type === 'select') {
+        gallery.select(action);
+      } else if (action.type === 'scroll') {
+        session.anchor = action.anchor;
+      }
+    });
+
+    if (!navigate()) {
+      // A reconnect can arrive between the URL change and replacement of the old posts.
+      scan([document], true);
+    }
+  });
+
+  const poll = window.setInterval(() => {
+
+    if (!chrome.runtime?.id) {
+      observer.disconnect();
+      revision?.abort();
+      window.clearInterval(poll);
+
+      return;
+    }
+
+    navigate();
+  }, 400);
+
+  window.addEventListener('popstate', navigate);
+  window.addEventListener('hashchange', navigate);
+}
+
+// Reopening the panel injects into the same isolated world.
+const scope = globalThis as typeof globalThis & { snapScrapeInstalled?: boolean };
+
+if (!scope.snapScrapeInstalled) {
+  install();
+  scope.snapScrapeInstalled = true;
+}

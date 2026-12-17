@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Snap Scrape</title>
+<style>
+  body {
+    height: 100vh;
+    margin: 0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background: radial-gradient(ellipse 70vh 78vh at 50% 53%, #220c25, #1a0b20 48%, #090810 92%);
+  }
+
+  #logo {
+    width: 68vh;
+    filter: drop-shadow(0 0 5vh #e879f92e)
+  }
+
+  div, section {
+    display: grid;
+    gap: 2.25vh
+  }
+
+  div {
+    position: absolute;
+    grid-auto-flow: column;
+    align-items: center;
+    transform: rotate(-8deg)
+  }
+
+  .left {
+    right: calc(50% + 50vh)
+  }
+
+  .right {
+    left: calc(50% + 50vh)
+  }
+
+  section img {
+    width: 40vh;
+    height: 50vh;
+    border-radius: 3vh;
+    object-fit: cover;
+    filter: saturate(1.28) contrast(1.03);
+  }
+
+  .outer img {
+    height: 40vh
+  }
+
+  @media (max-width: 600px) {
+    #logo {
+      width: 66vh
+    }
+
+    .outer {
+      display: none
+    }
+
+    .left {
+      right: calc(50% + 43vh)
+    }
+
+    .right {
+      left: calc(50% + 43vh)
+    }
+
+    section img {
+      width: 51vh;
+      height: 54vh
+    }
+  }
+</style>
+<div class="left" aria-hidden="true">
+  <section class="outer">
+    <img src="photos/1475924156734-496f6cac6ec1.jpg" alt="">
+    <img src="photos/1505142468610-359e7d316be0.jpg" alt="">
+    <img src="photos/1508739773434-c26b3d09e071.jpg" alt="">
+  </section>
+  <section>
+    <img src="photos/1493246507139-91e8fad9978e.jpg" alt="">
+    <img src="photos/1532274402911-5a369e4c4bb5.jpg" alt="">
+  </section>
+</div>
+<img id="logo" src="../../src/icons/icon.svg" alt="Snap Scrape">
+<div class="right" aria-hidden="true">
+  <section>
+    <img src="photos/1519681393784-d120267933ba.jpg" alt="">
+    <img src="photos/1501785888041-af3ef285b470.jpg" alt="">
+  </section>
+  <section class="outer">
+    <img src="photos/1511497584788-876760111969.jpg" alt="">
+    <img src="photos/1500534623283-312aade485b7.jpg" alt="">
+    <img src="photos/1510414842594-a61c69b5ae57.jpg" alt="">
+  </section>
+</div>
+</html>

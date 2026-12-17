@@ -1,0 +1,1938 @@
+/* global chrome, document, history, indexedDB */
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { center, connectPanel, launchBrowser, mouse, tileCenter, until } from './panel.mjs';
+
+function filenameTime(name) {
+  const match = name.match(/ (\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d{3})\d\./);
+  assert.ok(match, name);
+  const [year, month, day, hour, minute, second, ms] = match.slice(1).map(Number);
+  return new Date(year, month - 1, day, hour, minute, second, ms).getTime();
+}
+
+async function selectFeed(panel, total) {
+  await panel.count(0, total);
+  await panel.click('#all');
+  await panel.count(total, total);
+}
+
+const shift = 8;
+const ctrl = 2;
+
+async function clickTile(panel, index, modifiers) {
+  const point = await tileCenter(panel, index);
+  await mouse(panel, 'mousePressed', point, modifiers);
+  await mouse(panel, 'mouseReleased', point, modifiers);
+}
+
+async function dragTiles(panel, from, to, modifiers, beforeRelease) {
+  const start = await tileCenter(panel, from);
+  const end = await tileCenter(panel, to);
+  await mouse(panel, 'mousePressed', start, modifiers);
+  await mouse(panel, 'mouseMoved', end, modifiers);
+  await beforeRelease?.();
+  await mouse(panel, 'mouseReleased', end, modifiers);
+  assert.ok(await panel.inspect('!document.querySelector(".selection-box")'));
+}
+
+async function checkMultiSelection(panel) {
+  const pressed = () => panel.inspect(`[...document.querySelectorAll(".tile")]
+    .flatMap((tile, index) => tile.ariaPressed === "true" ? [index] : [])`);
+
+  await dragTiles(panel, 0, 5, 0, async () => {
+    await until(() => panel.inspect('document.querySelector(".selection-box")?.offsetHeight > 100'), 'box preview');
+    assert.deepEqual(await pressed(), [0, 1, 4, 5]);
+    assert.equal(await panel.summary(), '4 selected · 0 saved · 0 failed');
+    await panel.count(50, 50);
+    await panel.screenshot('selection-box');
+  });
+  await panel.count(4, 50);
+  assert.deepEqual(await pressed(), [0, 1, 4, 5]);
+  await dragTiles(panel, 5, 0, ctrl);
+  await panel.count(0, 50);
+  assert.ok(await panel.inspect('document.querySelector("#auto-select").checked'));
+  await clickTile(panel, 12);
+  await clickTile(panel, 8, shift);
+  assert.deepEqual(await pressed(), [8, 9, 10, 11, 12]);
+  await clickTile(panel, 9);
+  await clickTile(panel, 11, shift);
+  assert.deepEqual(await pressed(), [8, 12]);
+  await dragTiles(panel, 1, 0, shift);
+  assert.deepEqual(await pressed(), [0, 1, 8, 12]);
+  await dragTiles(panel, 0, 6, 0, async () => {
+    await until(async () => (await panel.summary()).startsWith('6 selected'), 'temporary selection count');
+    await panel.escape();
+  });
+  assert.deepEqual(await pressed(), [0, 1, 8, 12]);
+  assert.equal(await panel.summary(), '4 selected · 0 saved · 0 failed');
+
+  const start = await tileCenter(panel, 0);
+  const bottom = await panel.inspect('document.querySelector("main").getBoundingClientRect().bottom');
+  const end = { x: start.x, y: bottom - 2 };
+  await mouse(panel, 'mousePressed', { x: 3, y: start.y });
+  await mouse(panel, 'mouseMoved', end);
+  await until(() => panel.inspect('document.querySelector("main").scrollTop > 950'), 'box edge scrolling');
+  await mouse(panel, 'mouseReleased', end);
+  assert.ok(await panel.inspect('Number(document.querySelector("#rows").dataset.selected) >= 11'));
+  await panel.inspect('document.querySelector("main").scrollTop=0');
+  await until(() => panel.inspect('document.body.innerText.includes("Mountain escapes")'), 'first rows after drag');
+  assert.deepEqual((await pressed()).slice(0, 4), [0, 4, 8, 10]);
+  await panel.click('#all');
+  await panel.count(50, 50);
+}
+
+async function checkThumbnailSize(panel) {
+  const sizes = () => panel.inspect('Array.from(document.querySelectorAll(".tile"), el => el.offsetWidth)');
+  const columns = () => panel.inspect('document.querySelector(".tiles").children.length');
+  const initial = await columns();
+  const { x, y } = await panel.inspect('document.querySelector(".tile").getBoundingClientRect().toJSON()');
+  await panel.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 64, y: y + 64 });
+  assert.deepEqual([...new Set(await sizes())], [128]);
+  await panel.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+  await panel.click('#larger');
+  assert.deepEqual([...new Set(await sizes())], [160]);
+  assert.ok(await columns() < initial);
+  await panel.click('#smaller');
+  await panel.click('#smaller');
+  assert.deepEqual([...new Set(await sizes())], [96]);
+  await panel.click('#larger');
+  assert.equal(await columns(), initial);
+}
+
+function posts(from, end) {
+  return Array.from({ length: end - from }, (_, index) => {
+    const post = from + index;
+    const title =
+      [
+        'Mountain escapes',
+        'Stone and sunlight',
+        'Coastal mornings',
+        'A very long post title '.repeat(15),
+      ][post] ?? 'Journey ' + post;
+    const images = Array.from({ length: 10 }, (_, number) => {
+      const i = post * 10 + number;
+      return `<a href="/original/${i}.jpg"><img alt="Photo" data-media-id="${i}" data-src="/thumb/${i}.svg"></a>`;
+    });
+    return `<article id="p${post}"><h2>${title}</h2>${images.join('')}</article>`;
+  }).join('');
+}
+
+async function fixtures() {
+  const file = /** @type {Buffer} */ (await readFile('src/icons/icon128.png'));
+  const firstThumbnail = Promise.withResolvers();
+  const active = new Map();
+  const hits = [];
+  let peak = 0;
+
+  /**
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   */
+  async function respond(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    const index = Number.parseInt(url.pathname.split('/').pop(), 10);
+    res.setHeader('Cache-Control', 'no-store');
+    if (url.pathname === '/') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(
+        `<title>Gallery</title><meta name="author" content="@UserHandle"><main>${posts(0, 5)}</main>`,
+      );
+    } else if (url.pathname.startsWith('/thumb/')) {
+      if (index === 0) {
+        await firstThumbnail.promise;
+      }
+      const dims = index % 2 ? 'width="180" height="120"' : 'width="120" height="180"';
+      res.setHeader('Content-Type', 'image/svg+xml');
+      res.end(`<svg xmlns="http://www.w3.org/2000/svg" ${dims} viewBox="0 0 180 120" preserveAspectRatio="xMidYMid slice">
+      <rect width="180" height="120" fill="hsl(${200 + index * 11} 70% 52%)"/><circle cx="89" cy="46" r="20" fill="#fcd89a"/>
+      <path d="M0 90 58 30 120 87 150 49 180 90V120H0Z" fill="#32556d"/>
+      <path d="M0 60 100 106 180 70V120H0Z" fill="#19404b"/></svg>`);
+    } else if (url.pathname.startsWith('/size/')) {
+      const [width, height] = url.pathname.split('/').pop().split('.')[0].split('x');
+      res.setHeader('Content-Type', 'image/svg+xml');
+      res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`);
+    } else if (url.pathname.startsWith('/file/')) {
+      // Deliberately disagree with .jpg to verify MIME-based filename correction.
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': file.byteLength });
+      if (req.headers['sec-fetch-dest'] === 'image') {
+        res.end(file);
+      } else {
+        hits.push(index);
+        const transfer = active.has(index) ? Symbol(String(index)) : index;
+        active.set(transfer, () => res.end(file.subarray(64)));
+        peak = Math.max(peak, active.size);
+        res.on('close', () => active.delete(transfer));
+        res.write(file.subarray(0, 64));
+      }
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  }
+
+  // Spread held transfers across origins so a single HTTP/1.1 connection pool
+  // doesn't limit the number of simultaneous requests that reach the fixture.
+  const servers = Array.from({ length: 3 }, () => createServer(respond));
+  const urls = await Promise.all(servers.map(async (server) => {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    return 'http://127.0.0.1:' + address.port + '/';
+  }));
+  return {
+    servers,
+    urls,
+    url: urls[0],
+    firstThumbnail,
+    active,
+    hits,
+    file,
+    peak: () => peak,
+    reset: () => {
+      peak = 0;
+      hits.length = 0;
+    },
+  };
+}
+
+test(
+  'native action, selection, virtualization, real Chrome transfers, close, reopen and cancel',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await fixtures();
+    const root = await mkdtemp(join(tmpdir(), 'snap-scrape-browser-'));
+    const output = join(root, 'downloads');
+    const profile = join(root, 'profile');
+    await mkdir(join(profile, 'Default'), { recursive: true });
+    await mkdir(output);
+    await writeFile(
+      join(profile, 'Default', 'Preferences'),
+      JSON.stringify({
+        download: { default_directory: output, prompt_for_download: false },
+      }),
+    );
+    let context = await launchBrowser(profile, output);
+    t.after(async () => {
+      for (const server of f.servers) {
+        server.closeAllConnections();
+        server.close();
+      }
+      await context.close();
+      if (basename(root).startsWith('snap-scrape-browser-')) {
+        await rm(root, { recursive: true, force: true, maxRetries: 5 });
+      }
+    });
+    let worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    const id = await worker.evaluate(() => chrome.runtime.id);
+    const cdp = await context.browser().newBrowserCDPSession();
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' });
+    const page = context.pages()[0];
+    await page.goto(f.url);
+    const activeTabId = () =>
+      worker.evaluate(async () => (await chrome.tabs.query({ active: true }))[0].id);
+    const panels = () =>
+      worker.evaluate(() => chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] }));
+    const tabId = await activeTabId();
+    const actionTargets = new Map();
+    const open = async (source = page, sourceId = tabId) => {
+      // Capture the tab target on first open, before two tabs can share a URL.
+      if (!actionTargets.has(sourceId)) {
+        const { targetId } = (
+          await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] })
+        ).targetInfos.find((t) => t.url === source.url());
+        actionTargets.set(sourceId, targetId);
+      }
+      const targetId = actionTargets.get(sourceId);
+      await cdp.send('Extensions.triggerAction', { id, targetId });
+      const panel = await connectPanel(cdp, `chrome-extension://${id}/panel.html?tabId=${sourceId}`);
+      await until(() => panel.inspect('!!document.querySelector("#rows")'), 'panel load');
+      return panel;
+    };
+    assert.equal((await panels()).length, 0);
+    let panel = await open();
+    await panel.count(0, 50);
+    const options = (panel) => panel.inspect(
+      '[...document.querySelectorAll("#options-menu input")].map(control => control.checked)',
+    );
+    assert.equal(
+      await panel.inspect('document.querySelectorAll("header #advanced-mode, .actions :is(#smaller,#larger,#refresh)").length'),
+      4,
+    );
+    assert.equal(await panel.summary(), '0 selected · 0 saved · 0 failed');
+    assert.equal(await panel.inspect(`document.querySelectorAll('a[href="privacy.html"]').length`), 1);
+    assert.equal(await panel.inspect('document.querySelector("footer #privacy").href'),
+      `chrome-extension://${id}/privacy.html`);
+    assert.ok(await panel.inspect('!document.querySelector("dialog[open]")'), 'the toolbar opens the gallery directly');
+    assert.equal(await panel.inspect('document.querySelector(".advanced-mode").innerText'), 'Batch Mode');
+    assert.ok(await panel.inspect('document.querySelector("#advanced-mode:enabled:not(:checked)") !== null'));
+    assert.ok(await panel.inspect(`['#all', '#none', '.post input', '#download'].every(selector => {
+      const el = document.querySelector(selector);
+      return el.disabled && !el.checkVisibility();
+    })`));
+    await panel.click('.post .title');
+    await panel.count(0, 50);
+    assert.deepEqual(await options(panel), [false, false, false, false, false]);
+    assert.ok(await panel.inspect('document.querySelector("#auto-select").disabled && document.querySelector("#sequential").disabled'));
+    assert.ok(await panel.inspect('!document.querySelector("#retry").checkVisibility()'));
+    assert.ok(await panel.inspect('!document.querySelector("#failures, .post small")'));
+    assert.equal(await panel.inspect(
+      'document.querySelectorAll("header #options[aria-label=Settings][title=Settings] svg circle").length',
+    ), 3);
+    assert.equal(await panel.inspect('document.querySelector("#options").textContent.trim()'), '');
+    const manifestVersion = await worker.evaluate(() => chrome.runtime.getManifest().version);
+    assert.equal(await panel.inspect('document.querySelector("footer #version").innerText'), 'v' + manifestVersion);
+    assert.ok(await panel.inspect('!document.querySelector("header :is(#version, #privacy)")'));
+    assert.equal(await panel.inspect('document.querySelectorAll(".tools button:is(#all,#none)").length'), 2);
+    assert.equal((await panels()).length, 1);
+    await panel.size(900);
+    const headerFits = () => panel.inspect(`(() => {
+      const boxes = ['h1', '#options', '#close'].map(selector =>
+        document.querySelector('header ' + selector).getBoundingClientRect());
+      const middle = boxes[0].top + boxes[0].height / 2;
+      const summary = document.querySelector('#summary').getBoundingClientRect();
+      const mode = document.querySelector('.advanced-mode').getBoundingClientRect();
+      return summary.left === boxes[0].left && summary.right < mode.left &&
+        Math.abs(summary.top + summary.height / 2 - mode.top - mode.height / 2) < 1 &&
+        boxes.every((box, i) => box.width > 0 && box.right <= innerWidth &&
+          (!i || boxes[i - 1].right < box.left) && Math.abs(box.top + box.height / 2 - middle) < 1);
+    })()`);
+    const galleryControlsFit = () => panel.inspect(`(() => {
+      const grid = document.querySelector('#viewport').getBoundingClientRect();
+      const pill = document.querySelector('.actions');
+      const box = pill.getBoundingClientRect();
+      const style = getComputedStyle(pill);
+      const ids = ['smaller', 'larger', 'refresh'];
+      if (document.querySelector('#advanced-mode').checked) ids.unshift('all', 'none');
+      const controls = ids.map(id => pill.querySelector('#' + id).getBoundingClientRect());
+      return style.backgroundColor === 'rgba(0, 0, 0, 0.8)' && style.opacity === '1' &&
+        style.borderWidth === '0px' && parseFloat(style.borderRadius) >= box.height / 2 &&
+        box.top - grid.top === 5 && box.left >= grid.left && box.right < grid.right &&
+        box.right > grid.left + grid.width / 2 &&
+        controls.every((button, i) => button.width > 0 && button.left >= box.left &&
+          button.right <= box.right && (!i || controls[i - 1].right <= button.left) &&
+          Math.abs(button.top + button.height / 2 - box.top - box.height / 2) < 1);
+    })()`);
+    const footerFits = (current) => current.inspect(`(() => {
+      const footer = document.querySelector('footer');
+      const privacy = footer.querySelector('#privacy');
+      const retry = footer.querySelector('#retry');
+      const controls = [privacy];
+      if (!retry.hidden) controls.push(retry);
+      controls.push(footer.querySelector('#version'));
+      const boxes = controls.map(el => el.getBoundingClientRect());
+      const middle = boxes[0].top + boxes[0].height / 2;
+      const padding = parseFloat(getComputedStyle(footer).paddingLeft);
+      return footer.getBoundingClientRect().bottom === innerHeight &&
+        privacy.innerText.trim() === 'Private by design' &&
+        boxes[0].left === padding && boxes.at(-1).right === innerWidth - padding &&
+        boxes.every((box, i) => box.width > 0 && (!i || boxes[i - 1].right < box.left) &&
+          Math.abs(box.top + box.height / 2 - middle) < 1);
+    })()`);
+    const downloadOverGrid = (current) => current.inspect(`(() => {
+      const grid = document.querySelector('#viewport').getBoundingClientRect();
+      const button = document.querySelector('#download');
+      const box = button.getBoundingClientRect();
+      const icon = button.querySelector('svg').getBoundingClientRect();
+      const style = getComputedStyle(button);
+      const background = button.matches(':hover:enabled') ? 'rgb(0, 0, 0)' : 'rgba(0, 0, 0, 0.8)';
+      return button.checkVisibility() && button.querySelector('svg').checkVisibility() &&
+        button.innerText.trim() === 'Download' && button.scrollWidth <= button.clientWidth &&
+        style.fontSize === '20px' && box.width === 172 && box.height === 44 &&
+        icon.width === 32 && icon.height === 32 &&
+        style.backgroundColor === background && style.color === 'rgb(232, 121, 249)' &&
+        style.borderWidth === '0px' && parseFloat(style.borderRadius) >= box.height / 2 &&
+        grid.right - (box.left + box.width / 2) === 118 &&
+        box.top > grid.bottom - grid.height / 2 && grid.bottom - box.bottom === 10;
+    })()`);
+    assert.ok(await headerFits(), 'Settings and Close share a row with the title');
+    assert.ok(await footerFits(panel), 'privacy and version sit at opposite ends of the on-demand footer');
+    assert.ok(await galleryControlsFit(), 'Thumbnail size and Refresh sit over the top right of the gallery');
+    await until(
+      () => panel.inspect('document.querySelector(".tiles").children.length===6'),
+      'six columns in a wide panel',
+    );
+    assert.ok(await panel.inspect('document.querySelector("#loading").checkVisibility()'));
+    assert.equal(await panel.inspect('document.querySelector("main").ariaBusy'), 'true');
+    await panel.screenshot('loading-wide');
+    f.firstThumbnail.resolve();
+    await until(
+      () => panel.inspect('!document.querySelector("#loading").checkVisibility()'),
+      'thumbnails loaded',
+    );
+    await panel.size(592);
+    await until(
+      () => panel.inspect('document.querySelector(".tiles").children.length===4'),
+      'wide layout',
+      3500,
+    );
+    assert.equal(await panel.inspect('document.querySelector(".tiles").children.length'), 4);
+    assert.equal(await panel.inspect('document.querySelector(".tile").offsetWidth'), 128);
+    assert.equal(
+      await panel.inspect('getComputedStyle(document.querySelector(".tile img")).objectFit'),
+      'contain',
+    );
+    await panel.screenshot('gallery');
+    await panel.click('#options');
+    assert.equal(await panel.inspect('document.querySelector("#options-title").innerText'), 'Settings');
+    assert.ok(await panel.inspect('!document.querySelector("#options-menu :is(#privacy, #version)")'));
+    await panel.screenshot('settings-default');
+    await panel.click('#close-options');
+    await panel.click('#advanced-mode');
+    await panel.count(0, 50);
+    assert.ok(await panel.inspect(`['#all', '#none', '.post input', '#download'].every(selector =>
+      document.querySelector(selector).checkVisibility())`));
+    assert.deepEqual(await options(panel), [false, false, false, false, false]);
+    assert.ok(await panel.inspect('!document.querySelector("#auto-select").disabled && !document.querySelector("#sequential").disabled'));
+    assert.ok(await galleryControlsFit(), 'Batch Mode adds selection controls before zoom and Refresh');
+    await panel.screenshot('advanced-mode');
+    await selectFeed(panel, 50);
+    assert.equal(await panel.summary(), '50 selected · 0 saved · 0 failed');
+    assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
+    await panel.toggleOptions('#auto-select');
+    await checkThumbnailSize(panel);
+    const tileState = () => panel.inspect(`(() => {
+      const tile = document.querySelector('button.tile');
+      const image = tile.querySelector('img');
+      return [tile.ariaPressed, getComputedStyle(tile, '::after').borderWidth,
+        image.width, image.height, getComputedStyle(image).opacity];
+    })()`);
+    assert.equal(await panel.inspect('document.querySelectorAll(".tile input").length'), 0);
+    for (const [size, border] of [[300, '2px'], [301, '3px']]) {
+      await panel.inspect(`document.querySelector(".tile").style.setProperty("--thumb", "${size}px")`);
+      assert.deepEqual(await tileState(), ['true', border, size, size, '1']);
+    }
+    await panel.inspect('document.querySelector(".tile").style.removeProperty("--thumb")');
+    assert.deepEqual(await tileState(), ['true', '2px', 128, 128, '1']);
+    await checkMultiSelection(panel);
+    const selectionWrites = await panel.inspect(`(() => {
+      const observer = new MutationObserver(() => {});
+      observer.observe(document.querySelector('#rows'), { subtree: true, attributeFilter: ['aria-pressed'] });
+      document.querySelector('.tile img').click();
+      const writes = observer.takeRecords().length;
+      observer.disconnect();
+      return writes;
+    })()`);
+    assert.equal(selectionWrites, 1, 'only the changed thumbnail should update');
+    await panel.count(49, 50);
+    assert.deepEqual(await tileState(), ['false', '0px', 128, 128, '0.85']);
+    assert.ok(await panel.inspect('document.querySelector(".post input").indeterminate'));
+    await panel.click('.post:nth-child(5) .title');
+    await panel.count(39, 50);
+    await panel.click('.post:nth-child(5) input');
+    await panel.count(49, 50);
+    await panel.click('.post .title');
+    await panel.count(40, 50);
+    await panel.click('#all');
+    await panel.count(50, 50);
+    await panel.click('#none');
+    await panel.count(0, 50);
+    assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
+    assert.ok(await panel.inspect('document.querySelector("#toast").checkVisibility()'));
+    assert.equal(
+      await panel.inspect('document.querySelector("#toast").innerText'),
+      'New images will not be selected.',
+    );
+    await panel.toggleOptions('#auto-select');
+    assert.ok(await panel.inspect('document.querySelector("#auto-select").checked'));
+    assert.equal(await panel.inspect('document.querySelector("#toast").textContent'), '');
+    await panel.count(0, 50);
+    await panel.click('#all');
+    await panel.count(50, 50);
+    await panel.inspect('document.querySelector(".tile").focus()');
+    for (const type of ['keyDown', 'keyUp']) {
+      await panel.send('Input.dispatchKeyEvent', {
+        type,
+        code: 'Space',
+        key: ' ',
+        windowsVirtualKeyCode: 32,
+      });
+    }
+    await panel.count(49, 50);
+    await panel.size(400);
+    assert.ok(await downloadOverGrid(panel), 'Download overlays the lower-right corner of the grid');
+    await panel.size(318);
+    await until(
+      () => panel.inspect('document.querySelector(".tiles").children.length===2'),
+      'narrow layout',
+      3500,
+    );
+    await panel.screenshot('narrow');
+    assert.ok(await headerFits(), 'header controls fit on one line at 318 px');
+    assert.ok(await galleryControlsFit(), 'gallery controls fit in one pill at 318 px');
+    assert.ok(await footerFits(panel), 'the full footer fits at 318 px');
+    assert.ok(await downloadOverGrid(panel), 'the icon stays over the grid at 318 px');
+    await checkThumbnailSize(panel);
+    await panel.click('#options');
+    assert.ok(await panel.inspect('document.querySelector("#options-menu").matches(":popover-open")'));
+    assert.deepEqual(await options(panel), [true, false, false, false, false]);
+    assert.ok(await panel.inspect(`(() => {
+      const menu = document.querySelector("#options-menu").getBoundingClientRect();
+      const gap = menu.top - document.querySelector("#options").getBoundingClientRect().bottom;
+      return menu.x >= 0 && menu.right <= innerWidth && menu.bottom <= innerHeight && gap > 0 && gap < 20;
+    })()`));
+    await panel.screenshot('settings');
+    await panel.escape();
+    assert.ok(await panel.inspect('!document.querySelector("#options-menu").matches(":popover-open")'));
+    assert.match(await panel.inspect('document.querySelector("#privacy").ariaLabel'), /privacy policy/i);
+    assert.ok(await panel.inspect('document.querySelector("#privacy svg").checkVisibility()'));
+    const privacyLink = await center(panel, '#privacy');
+    await mouse(panel, 'mousePressed', privacyLink);
+    const [policyTab] = await Promise.all([
+      context.waitForEvent('page', { timeout: 5000 }),
+      mouse(panel, 'mouseReleased', privacyLink),
+    ]);
+    await policyTab.waitForURL(`chrome-extension://${id}/privacy.html`);
+    const policy = await readFile('PRIVACY.md', 'utf8');
+    assert.match(policy, /Limited Use requirements/);
+    const normalize = text => text.trim().replace(/\s+/g, ' ');
+    assert.equal(
+      normalize(await policyTab.locator('main').innerText()),
+      normalize(policy.replace(/^#{1,2} /gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')),
+    );
+    const repository = policyTab.getByRole('link', { name: 'Snap Scrape repository', exact: true });
+    assert.equal(await repository.getAttribute('href'), 'https://github.com/ricardosaracino/snap-scrape-chrome-extension');
+    assert.equal(await repository.getAttribute('target'), '_blank');
+    await policyTab.setViewportSize({ width: 318, height: 600 });
+    assert.ok(await policyTab.evaluate(() => document.documentElement.scrollWidth <= 318));
+    await policyTab.close();
+    await until(async () => (await activeTabId()) === tabId, 'return to the gallery tab');
+    await panel.count(49, 50);
+    assert.ok(
+      await panel.inspect(
+        'document.body.scrollWidth<=innerWidth && document.querySelector("footer").scrollWidth<=innerWidth',
+      ),
+    );
+    assert.equal(await panel.inspect('document.querySelector(".tiles").children.length'), 2);
+    await panel.inspect('document.querySelector("main").scrollTop=400');
+    await page.evaluate(() => {
+      const post = document.querySelector('article');
+      const clone = document.importNode(post, true);
+      clone.querySelector('img').dataset.src = '/missing.svg';
+      post.replaceWith(clone);
+    });
+    await delay(300);
+    assert.ok(
+      await panel.inspect(
+        'document.querySelector("#refresh").click(); document.querySelector("#loading").checkVisibility()',
+      ),
+    );
+    await panel.click('#refresh');
+    await until(
+      () => panel.inspect('!document.querySelector("#loading").checkVisibility()'),
+      'refresh finished despite a missing thumbnail',
+    );
+    assert.equal(await panel.inspect('document.querySelector("main").ariaBusy'), 'false');
+    await panel.count(49, 50);
+    assert.equal(await panel.inspect('document.querySelector("main").scrollTop'), 400);
+    assert.equal(f.hits.length, 0);
+
+    await panel.size(592);
+    await panel.inspect('document.querySelector("main").scrollTop=0');
+    // The page loads the images in place, including the previously broken thumbnail.
+    await page.evaluate((urls) => {
+      [...document.querySelectorAll('article img')].slice(0, 13).forEach((image, i) => {
+        image.removeAttribute('data-src');
+        image.src = urls[i % urls.length] + 'file/' + i + '.jpg';
+      });
+    }, f.urls);
+    await until(
+      () => panel.inspect('document.querySelector(".tile img")?.src.endsWith("/file/0.jpg")'),
+      'displayed image instead of the link target',
+    );
+    await panel.count(49, 50);
+    await panel.toggleOptions('#auto-select');
+    await panel.count(49, 50);
+    await panel.click('#all');
+    await panel.count(50, 50);
+    assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
+    await panel.toggleOptions('#auto-select');
+    await panel.click('#none');
+    assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
+    assert.equal(await panel.inspect('document.querySelector("#download").disabled'), true);
+    await panel.inspect(
+      '[...document.querySelectorAll(".tile")].slice(0,13).forEach(el=>el.click())',
+    );
+    await panel.count(13, 50);
+    assert.ok(await panel.inspect('!document.querySelector("#keep-date-order")'));
+    assert.ok(await panel.inspect('document.querySelector("#bottom-up").matches(":enabled:not(:checked)")'));
+    const downloadPoint = await center(panel, '#download');
+    await mouse(panel, 'mouseMoved', downloadPoint);
+    await until(() => downloadOverGrid(panel), 'Download keeps its fuchsia label on the black hover background');
+    await mouse(panel, 'mousePressed', downloadPoint);
+    await mouse(panel, 'mouseReleased', downloadPoint);
+    await until(() => f.active.size === 12, 'twelve outstanding transfers');
+    assert.ok(await panel.inspect('document.querySelector("#loading").checkVisibility()'));
+    assert.deepEqual([...f.active.keys()].sort((a, b) => a - b), Array.from({ length: 12 }, (_, i) => i));
+    await page.evaluate(
+      (html) => document.querySelector('main').insertAdjacentHTML('beforeend', html),
+      posts(5, 6),
+    );
+    await panel.count(13, 60);
+    assert.equal(await panel.inspect('document.querySelector("#progress").max'), 13);
+    assert.equal(await panel.inspect('document.querySelector("#statistics").textContent'), '13 files · 0 saved · 0 failed');
+    assert.ok(await panel.inspect('!document.querySelector("#finished")'));
+    assert.ok(await panel.inspect('document.activeElement.id==="cancel"'));
+    await panel.screenshot('progress');
+    f.active.get(3)();
+    await until(() => f.active.has(12), 'the thirteenth transfer while eleven earlier files are still open');
+    assert.equal(f.peak(), 12);
+    assert.deepEqual(f.hits.slice().sort((a, b) => a - b), Array.from({ length: 13 }, (_, i) => i));
+    await worker.evaluate((tabId) => chrome.sidePanel.close({ tabId }), tabId);
+    await until(async () => !(await panels()).length, 'panel close');
+    const lifecycle = await context.newCDPSession(page);
+    let version;
+    lifecycle.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+      version = versions.find((entry) => entry.scriptURL === worker.url()) ?? version;
+    });
+    await lifecycle.send('ServiceWorker.enable');
+    const running = await until(
+      () => version?.runningStatus === 'running' && version,
+      'worker registration',
+    );
+    await lifecycle.send('ServiceWorker.stopWorker', { versionId: running.versionId });
+    await until(() => version.runningStatus === 'stopped', 'suspended worker');
+    panel = await open();
+    // Restore the viewport so all thirteen result icons are mounted after reopening.
+    await panel.size(592);
+    await until(() => version.runningStatus === 'running', 'worker restart');
+    worker = context.serviceWorkers().find((entry) => entry.url() === worker.url());
+    await panel.count(13, 60);
+    assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
+    assert.ok(await panel.inspect('!document.querySelector("#sequential").checked'));
+    assert.ok(await panel.inspect('!document.querySelector("#bottom-up").checked'));
+    await until(() => panel.inspect('document.querySelector("dialog").open'), 'restored dialog');
+    assert.equal(await panel.inspect('document.querySelector("#progress").value'), 1);
+    assert.equal(await panel.inspect('document.querySelector("#statistics").textContent'), '13 files · 1 saved · 0 failed');
+    assert.equal(f.hits.length, 13);
+    t.diagnostic(
+      'Restored one completion and twelve active IDs across panel close and worker restart.',
+    );
+    for (const release of f.active.values()) {
+      release();
+    }
+    await until(
+      () => panel.inspect('!document.querySelector("dialog").open'),
+      'confirmation from Chrome',
+    );
+    await until(
+      () => panel.inspect('document.querySelectorAll(".saved").length===13'),
+      'thirteen green checks',
+    );
+    const saved = await worker.evaluate(() => chrome.downloads.search({}));
+    assert.equal(saved.length, 13);
+    for (const item of saved) {
+      assert.equal(item.state, 'complete');
+    }
+    const names = (await readdir(output)).sort();
+    assert.equal(names.length, 13);
+    for (const name of names) {
+      assert.match(name, /^UserHandle \d{18}\.png$/);
+      const download = saved.find(({ filename }) => basename(filename) === name);
+      assert.ok(download);
+      assert.ok(Math.abs(filenameTime(name) - Date.parse(download.startTime)) < 1000);
+      assert.deepEqual(await readFile(join(output, name)), f.file);
+    }
+    t.diagnostic(
+      'Parallel peak 12. All thirteen PNG files had unique dispatch timestamps and the expected bytes.',
+    );
+
+    f.reset();
+    await panel.click('#none');
+    await panel.inspect(
+      '[...document.querySelectorAll(".tile")].slice(0,5).forEach(el=>el.click())',
+    );
+    await panel.count(5, 60);
+    await panel.toggleOptions('#sequential', '#bottom-up');
+    // search() can show a filename before its onChanged event wakes the worker.
+    // Let that event arrive before stopping the worker to test the completion wakeup.
+    const firstId = await panel.inspect(`new Promise(resolve => {
+      function onFilename({ id, filename }) {
+        if (filename?.current) {
+          chrome.downloads.onChanged.removeListener(onFilename);
+          resolve(id);
+        }
+      }
+      chrome.downloads.onChanged.addListener(onFilename);
+      document.querySelector('#download').click();
+    })`);
+    assert.deepEqual(f.hits, [4]);
+    assert.equal(await panel.inspect('document.querySelector("#progress").value'), 0);
+    const orderKey = `queue:${tabId}`;
+    const { [orderKey]: sequentialQueue } = await worker.evaluate((key) => chrome.storage.session.get(key), orderKey);
+    assert.deepEqual(sequentialQueue.keys.map((key) => JSON.parse(key)[1]), ['4', '3', '2', '1', '0']);
+    assert.equal(sequentialQueue.target.source.url, '');
+    assert.equal(sequentialQueue.target.source.feed, '');
+    const persistentData = () => worker.evaluate(async () => ({
+      local: await chrome.storage.local.getKeys(),
+      sync: await chrome.storage.sync.getKeys(),
+      databases: await indexedDB.databases(),
+    }));
+    assert.deepEqual(await persistentData(), { local: [], sync: [], databases: [] });
+    assert.equal(await panel.inspect('localStorage.length'), 0);
+    await lifecycle.send('ServiceWorker.stopWorker', { versionId: running.versionId });
+    await until(() => version.runningStatus === 'stopped', 'worker asleep during the first save');
+    f.active.get(4)();
+    await until(() => f.active.has(3), 'next sequential transfer');
+    await until(() => version.runningStatus === 'running', 'completion woke the worker');
+    worker = context.serviceWorkers().find((entry) => entry.url() === worker.url());
+    const [firstFile] = await worker.evaluate((id) => chrome.downloads.search({ id }), firstId);
+    assert.equal(firstFile.state, 'complete');
+    assert.deepEqual(await readFile(firstFile.filename), f.file);
+    assert.equal(await panel.inspect('document.querySelector("#progress").value'), 1);
+    t.diagnostic('Chrome completion woke the worker and advanced the saved sequential queue once.');
+    await panel.click('#dismiss');
+    await until(
+      () => panel.inspect('document.querySelector("#progress-title").textContent==="Cancelled"'),
+      'cancelled summary',
+    );
+    assert.ok(await panel.inspect('document.querySelector("#cancel").matches(":enabled")'));
+    await until(() => panel.inspect('!document.querySelector("dialog").open'), 'cancel');
+    await until(() => f.active.size === 0, 'no open transfers');
+    assert.equal(f.peak(), 1);
+    assert.deepEqual(f.hits, [4, 3]);
+    assert.deepEqual(await worker.evaluate((key) => chrome.storage.session.get(key), orderKey), {});
+    assert.equal((await readdir(output)).filter((name) => name.endsWith('.png')).length, 14);
+    await panel.count(5, 60);
+    await lifecycle.send('ServiceWorker.stopWorker', { versionId: running.versionId });
+    await until(() => version.runningStatus === 'stopped', 'suspended worker after cancellation');
+    assert.equal(await panel.inspect('chrome.runtime.sendMessage({type:"progress"})'), null);
+    await until(() => version.runningStatus === 'running', 'restart after cancellation');
+    worker = context.serviceWorkers().find((entry) => entry.url() === worker.url());
+    await delay(2200);
+    assert.deepEqual(f.hits, [4, 3]);
+    assert.ok(await panel.inspect('!document.querySelector("dialog").open'));
+    for (const method of ['Cancel', 'Escape', 'close']) {
+      f.reset();
+      const parallel = method === 'Escape';
+      if (parallel) {
+        await panel.toggleOptions('#sequential');
+      }
+      await panel.click('#download');
+      await until(() => f.active.size === (parallel ? 5 : 1), 'active transfers before ' + method);
+      if (method === 'Escape') {
+        await panel.escape();
+      } else if (method === 'Cancel') {
+        await panel.click('#cancel');
+      } else {
+        await panel.inspect('document.querySelector("dialog").close()');
+      }
+      await until(() => f.active.size === 0, 'no active transfers after ' + method);
+      await until(
+        () => panel.inspect('!document.querySelector("dialog").open && !document.querySelector("#download").disabled'),
+        'idle after ' + method,
+      );
+      assert.deepEqual(f.hits.slice().sort(), parallel ? [0, 1, 2, 3, 4] : [4]);
+      if (parallel) {
+        await panel.toggleOptions('#sequential');
+      }
+    }
+    t.diagnostic(
+      'Dismiss, Cancel, Escape and close stopped active and pending transfers, including across a restart.',
+    );
+
+    await panel.toggleOptions('#auto-select');
+    await panel.count(5, 60);
+    await page.evaluate(
+      (html) => document.querySelector('main').insertAdjacentHTML('beforeend', html),
+      posts(6, 7),
+    );
+    await panel.count(15, 70);
+    await panel.toggleOptions('#auto-select');
+    await panel.count(15, 70);
+    await page.evaluate(
+      (html) => document.querySelector('main').insertAdjacentHTML('beforeend', html),
+      posts(7, 500),
+    );
+    await panel.count(15, 5000);
+    await panel.click('#all');
+    await panel.count(5000, 5000);
+    assert.ok((await panel.summary()).startsWith('5,000 selected · '));
+    await panel.size(320);
+    await until(
+      () => panel.inspect('document.querySelector(".tiles").children.length===2'),
+      'narrow layout with 5000 images',
+    );
+    await clickTile(panel, 0);
+    await panel.count(4999, 5000);
+    const beforeScroll = await center(panel, '#download');
+    const selectionPoint = await center(panel, '#all');
+    const refreshPoint = await center(panel, '#refresh');
+    await panel.inspect('document.querySelector("main").scrollTop=10000000');
+    await until(
+      () => panel.inspect('document.body.innerText.includes("Journey 499")'),
+      'virtualized last post',
+    );
+    assert.deepEqual(await center(panel, '#download'), beforeScroll, 'Download stays in place while scrolling');
+    assert.deepEqual(await center(panel, '#all'), selectionPoint, 'Select All stays in place while scrolling');
+    assert.deepEqual(await center(panel, '#refresh'), refreshPoint, 'Refresh stays in place while scrolling');
+    assert.ok(await panel.inspect(`document.querySelector('.tiles:last-child').getBoundingClientRect().bottom <=
+      document.querySelector('#download').getBoundingClientRect().top`), 'the last row scrolls clear of Download');
+    assert.ok(await panel.inspect('document.images.length<60'));
+    await clickTile(panel, -1, shift);
+    await panel.count(0, 5000);
+    await panel.click('#refresh');
+    await until(() => panel.inspect('!document.querySelector("#all").disabled'), '5,000 image rescan');
+    await panel.count(0, 5000);
+    assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
+    assert.ok(await panel.inspect('document.body.innerText.includes("Journey 499")'));
+    await page.evaluate(() => history.pushState({}, '', '/next'));
+    await panel.count(0, 0);
+    // Reconnecting before the page replaces its markup must not select the previous feed.
+    await panel.click('#refresh');
+    await until(() => panel.inspect('!document.querySelector("#all").disabled'), 'new feed rescan');
+    await panel.count(0, 0);
+    assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
+    await panel.toggleOptions('#auto-select');
+    await page.evaluate(() => {
+      document.querySelector('main').innerHTML =
+        `<article><h2>Another route</h2><img alt="Mountain" src="${document.location.origin}/thumb/1.svg"></article>`;
+    });
+    await panel.count(1, 1);
+    assert.equal(await panel.summary(), '1 selected · 0 saved · 0 failed');
+    assert.equal(
+      await panel.inspect('document.querySelector(".title").textContent'),
+      'Another route',
+    );
+
+    const logs = [];
+    let galleryDetails;
+    context.on('console', (message) => {
+      if (message.text().startsWith('[Snap Scrape]')) {
+        logs.push(message.text());
+        if (message.text().includes('patreon image 1 of 1 ready')) {
+          galleryDetails = message.args()[1].jsonValue();
+        }
+      }
+    });
+    await page.evaluate(() => {
+      document.querySelector('main').innerHTML =
+        '<article><h2>Bad link</h2><img data-media-id="recoverable" alt="Missing" data-src="/missing.jpg?token=private"></article>';
+    });
+    await panel.count(2, 2);
+    // Bottom up puts the bad link first. The other selection must remain untouched.
+    await panel.inspect(`
+      document.querySelector('dialog').addEventListener('beforetoggle', ({newState}) => {
+        if (newState === 'open') window.openedAt = performance.now();
+        else window.duration = performance.now() - window.openedAt;
+      });
+    `);
+    await panel.click('#download');
+    await until(() => panel.inspect('document.querySelectorAll(".tile .failed").length === 1'), 'failed image');
+    await panel.count(2, 2);
+    assert.equal(
+      await panel.inspect('document.querySelector(".failed").closest(".tile").title'),
+      'Image request rejected',
+    );
+    await until(() => logs.some((line) => line.includes('Image request rejected')), 'warning');
+    assert.ok(logs.every((line) => !line.includes('private')));
+    await until(
+      () => panel.inspect('!document.querySelector("dialog").open'),
+      'failed batch close',
+    );
+    const duration = await panel.inspect('window.duration');
+    assert.ok(duration >= 1000, `Dialog was visible for only ${duration} ms`);
+    assert.equal(await panel.inspect('document.querySelector("#progress").value'), 1);
+    assert.equal(await panel.inspect('document.querySelector("#progress-title").textContent'), 'Finished with errors');
+    assert.equal(
+      await panel.inspect('document.querySelector("#statistics").textContent'),
+      '2 files · 0 saved · 1 failed',
+    );
+    t.diagnostic(
+      `Fast batch displayed the final counts and closed after ${Math.round(duration)} ms.`,
+    );
+
+    assert.equal(await panel.summary(), '2 selected · 0 saved · 1 failed');
+    assert.ok(await footerFits(panel), 'Retry leaves the footer links visible');
+    await panel.size(280);
+    assert.ok(await footerFits(panel), 'Retry fits beside the version at 280 px');
+    assert.ok(await galleryControlsFit(), 'gallery controls fit in one pill at 280 px');
+    assert.ok(await downloadOverGrid(panel), 'Download stays over the grid when Retry appears');
+    await panel.size(320);
+    assert.ok(await panel.inspect(`(() => {
+      const retry = document.querySelector('#retry');
+      return retry.checkVisibility() && !retry.disabled &&
+        document.querySelector('#download').getBoundingClientRect().bottom < retry.getBoundingClientRect().top &&
+        retry.getBoundingClientRect().right <= innerWidth;
+    })()`));
+    await panel.click('.tile:has(.failed)');
+    await panel.click('#refresh');
+    await until(() => panel.inspect('document.querySelector("#retry:enabled") != null'), 'retry after refresh');
+    assert.equal(await panel.summary(), '1 selected · 0 saved · 1 failed');
+    const replaceSource = async (path) => {
+      await page.evaluate((path) => {
+        document.querySelector('[data-media-id="recoverable"]').dataset.src = path;
+      }, path);
+      await until(() => panel.inspect(`[...document.images].some(image => image.src.endsWith("${path}"))`),
+        'updated image source');
+    };
+    f.reset();
+    await replaceSource('/file/65.jpg');
+    await panel.click('#retry');
+    await until(() => f.active.has(65), 'retry failed file');
+    assert.equal(await panel.inspect('document.querySelector("#progress").max'), 1);
+    assert.ok(await panel.inspect('document.querySelector("#retry").disabled'));
+    f.active.get(65)();
+    await until(() => panel.inspect('!!document.querySelector(".saved") && !document.querySelector("dialog[open]")'),
+      'retry succeeded');
+    assert.deepEqual(f.hits, [65]);
+    assert.equal(await panel.summary(), '1 selected · 1 saved · 0 failed');
+    assert.ok(await panel.inspect('!document.querySelector("#retry").checkVisibility()'));
+    assert.ok(await panel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed === "false"'));
+
+    await panel.click('#none');
+    await panel.click('#advanced-mode');
+    await replaceSource('/missing-again.jpg');
+    await panel.click('.tile:has(.saved)');
+    await until(() => panel.inspect('document.querySelector("#retry:enabled")?.checkVisibility()'), 'on-demand failure');
+    assert.equal(await panel.summary(), '1 selected · 0 saved · 1 failed');
+    assert.ok(await panel.inspect('!document.querySelector("#download").checkVisibility()'));
+    assert.ok(await footerFits(panel), 'Retry fits beside the version in on-demand mode');
+    await replaceSource('/file/64.jpg');
+    await panel.click('#retry');
+    await until(() => f.active.has(64), 'on-demand retry');
+    assert.ok(await panel.inspect('!document.querySelector("dialog[open]")'));
+    f.active.get(64)();
+    await until(async () => await panel.summary() === '1 selected · 1 saved · 0 failed', 'on-demand recovery');
+    assert.ok(await panel.inspect('!document.querySelector("#retry").checkVisibility()'));
+    assert.ok(await footerFits(panel), 'the footer stays visible after a successful retry');
+    await panel.click('#advanced-mode');
+    await panel.count(0, 2);
+    assert.equal(await panel.summary(), '0 selected · 1 saved · 0 failed');
+    t.diagnostic('Retry saved only failed images and preserved selections in both download modes.');
+
+    await page.evaluate(() => {
+      history.pushState({}, '', '/sizes');
+      document.querySelector('main').innerHTML = `
+        <article><h2>Dimensions</h2>
+          <img src="/size/299x850.jpg">
+          <img srcset="/size/300x300.jpg 2x" width="50" height="50">
+        </article>
+        <article><h2>More dimensions</h2>
+          <img data-src="/size/900x299.jpg">
+          <img data-src="/size/450x700.jpg">
+        </article>`;
+    });
+    await selectFeed(panel, 4);
+    await panel.toggleOptions('#auto-select');
+    assert.equal(await panel.summary(), '4 selected · 0 saved · 0 failed');
+    await panel.toggleOptions('#ignore-small', '#handle-folder');
+    await panel.count(2, 2);
+    await panel.click('#refresh');
+    await until(() => panel.inspect('!document.querySelector("#all").disabled'), 'filtered rescan');
+    await panel.count(2, 2);
+    assert.deepEqual(
+      await panel.inspect('Array.from(document.images, image => new URL(image.src).pathname)'),
+      ['/size/300x300.jpg', '/size/450x700.jpg'],
+    );
+    await clickTile(panel, 0);
+    await clickTile(panel, 1, shift);
+    await panel.count(0, 2);
+    await panel.toggleOptions('#ignore-small');
+    await panel.count(2, 4);
+    assert.deepEqual(
+      await panel.inspect('Array.from(document.querySelectorAll(".tile"), tile => tile.ariaPressed)'),
+      ['true', 'false', 'true', 'false'],
+    );
+    // The only selected images are hidden by the size filter.
+    await panel.toggleOptions('#ignore-small');
+    await panel.count(0, 2);
+    await panel.click('#advanced-mode');
+    assert.ok(await panel.inspect('document.querySelector("#confirm-on-demand").matches(":modal")'));
+    await panel.click('#confirm-on-demand [value=continue]');
+    await until(() => panel.inspect('!document.querySelector("#advanced-mode").checked'), 'clear hidden selections');
+    await panel.click('#advanced-mode');
+    await panel.toggleOptions('#ignore-small');
+    await panel.count(0, 4);
+    await panel.click('#all');
+    await panel.toggleOptions('#ignore-small');
+    await panel.count(2, 2);
+    await panel.inspect('window.oldTile = document.querySelector(".tile"); true');
+    await page.evaluate(() => {
+      document.querySelector('article').insertAdjacentHTML('beforeend', '<img data-src="/size/40x500.jpg">');
+    });
+    await until(() => panel.inspect('!window.oldTile.isConnected'), 'new lazy image');
+    await panel.count(2, 2);
+    const folder = join(output, 'UserHandle');
+    const gaps = [];
+    for (const bottomUp of [true, false]) {
+      if (!bottomUp) {
+        await panel.toggleOptions('#bottom-up');
+      }
+      await panel.click('#download');
+      await until(() => panel.inspect('document.querySelector("dialog").open'), 'size test start');
+      await until(() => panel.inspect('!document.querySelector("dialog").open'), 'size test summary');
+      await until(() => panel.inspect('document.querySelectorAll(".saved").length===2'), 'two full-size downloads');
+      const ordered = (await readdir(folder)).sort();
+      assert.equal(ordered.length, bottomUp ? 2 : 4);
+      const files = await worker.evaluate(() => chrome.downloads.search({ state: 'complete' }));
+      const sizes = bottomUp ? ['450x700', '300x300'] : ['300x300', '450x700'];
+      const times = [];
+      let previousEnd;
+      for (const [index, name] of ordered.slice(-2).entries()) {
+        assert.match(name, /^UserHandle \d{18}\.svg$/);
+        const download = files.find(({ filename }) => filename === join(folder, name));
+        assert.equal(download?.url, f.url + 'size/' + sizes[index] + '.jpg');
+        const start = Date.parse(download.startTime);
+        const end = Date.parse(download.endTime);
+        if (previousEnd !== undefined) {
+          const gap = start - previousEnd;
+          assert.ok(gap >= 0, `Sequential downloads overlapped by ${-gap} ms`);
+          gaps.push(gap);
+        }
+        previousEnd = end;
+        const timestamp = filenameTime(name);
+        assert.ok(timestamp >= start - 20);
+        assert.ok(timestamp <= end + 20);
+        times.push(await stat(download.filename, { bigint: true }));
+      }
+      for (const key of ['birthtimeNs', 'mtimeNs']) {
+        assert.ok(times[0][key] <= times[1][key], key);
+      }
+    }
+    await panel.toggleOptions('#ignore-small', '#handle-folder');
+    await panel.count(5, 5);
+    t.diagnostic(`Sequential filenames followed both queue directions. Chrome reported gaps of ${gaps.join(' and ')} ms.`);
+
+    // The displayed CDN resize and its signed original are separate assets.
+    // Keep the original link in the page world, as in a dynamically loaded post.
+    const postUrl = 'https://www.patreon.com/Fixture/posts/gallery-124';
+    const cdn = 'https://c10.patreonusercontent.com/4/patreon-media/p/post/124/abc/';
+    const thumb = cdn + 'eyJ3Ijo2MjB9/1.png?token-hash=preview';
+    const full = cdn + 'eyJwIjoxfQ%3D%3D/1.png?token-hash=private&token-time=123';
+    const large = f.url + 'size/2160x2688.jpg?token-hash=private';
+    // Serve the local fixtures to the HTTPS page through Playwright. Chrome's
+    // download manager still requests the selected file directly from the server.
+    await page.route(f.url + 'size/**', async (route) =>
+      route.fulfill({ response: await route.fetch() }),
+    );
+    await context.route(cdn + '**', (route) => {
+      const original = route.request().url() === full;
+      return route.fulfill({
+        contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="${original ? 2160 : 620}" height="${original ? 2688 : 772}"/>`,
+      });
+    });
+    await page.route(postUrl, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<article data-post-id="124"><h2>Gallery</h2>
+          <img data-tag="gallery-image" src="${thumb}">
+          <a href="${f.url}size/1080x1344.jpg">
+            <img data-tag="gallery-image" src="${f.url}size/620x772.jpg"
+              srcset="${f.url}size/620x772.jpg 620w, ${large} 2160w">
+          </a>
+          <script>document.images[0].__reactFiber$fixture = {
+            return: { memoizedProps: { image: { imageUrls: { original: ${JSON.stringify(full)} } } } }
+          };</script>
+        </article>`,
+      }),
+    );
+    await page.goto(postUrl);
+    await selectFeed(panel, 2);
+    // Exercise real page-world extraction and resolution without sending a fake
+    // CDN signature to a remote server through the browser download manager.
+    async function resolveFirstImage() {
+      const resolveRequest = await panel.inspect(`(async () => {
+        const port = chrome.tabs.connect(${tabId}, {name:'gallery'});
+        const feed = await new Promise(resolve => port.onMessage.addListener(resolve));
+        port.disconnect();
+        return {
+          type:'resolve', session:feed.source.session, revision:feed.source.revision,
+          batch:'fixture', key:feed.groups[0].images[0].key
+        };
+      })()`);
+      return worker.evaluate(
+        ({ tabId, resolveRequest }) => chrome.tabs.sendMessage(tabId, resolveRequest),
+        { tabId, resolveRequest },
+      );
+    }
+
+    const resolved = await resolveFirstImage();
+    assert.equal(resolved.kind, 'ready');
+    assert.equal(resolved.url, full);
+    assert.equal(resolved.width, 2160);
+    assert.equal(resolved.height, 2688);
+    assert.ok(!JSON.stringify(resolved.diagnostics).includes('token-'));
+    await panel.click('.tile');
+    await panel.count(1, 2);
+    await panel.click('#download');
+    await until(() => panel.inspect('!!document.querySelector(".saved")'), 'larger responsive download');
+    const [largeFile] = await worker.evaluate((url) => chrome.downloads.search({ url }), large);
+    assert.equal(largeFile?.state, 'complete');
+    assert.match(await readFile(largeFile.filename, 'utf8'), /width="2160" height="2688"/);
+    await until(() => panel.inspect('!document.querySelector("dialog").open'), 'large file summary');
+    t.diagnostic('Resolved the matching signed original and saved a 2160 × 2688 file over a 1080 × 1344 link.');
+
+    // A click counter catches even a viewer opened and closed between assertions.
+    f.reset();
+    const feed = 'https://www.patreon.com/cw/Fixture/posts';
+    const slides = Array.from(
+      { length: 100 },
+      (_, i) =>
+        `<button><img alt="Lake" data-media-id="m${i}" data-src="${f.url}thumb/${i}.svg"
+        ${i === 0 ? `data-full-src="${f.url}file/66.jpg"` : ''}></button>`,
+    ).join('');
+    await page.route(f.url + '**', (route) =>
+      route.fulfill({ contentType: 'image/png', body: f.file }),
+    );
+    await page.route('https://www.patreon.com/**', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<article data-post-id="101"><h2>Lake</h2>
+          <div class="carousel" data-slide-count="120">${slides}</div></article>`,
+      }),
+    );
+    await page.goto(feed);
+    await page.evaluate(() => {
+      document.body.dataset.clicks = '0';
+      document.addEventListener(
+        'click',
+        () => {
+          document.body.dataset.clicks = String(Number(document.body.dataset.clicks) + 1);
+        },
+        true,
+      );
+    });
+    await selectFeed(panel, 100);
+    await panel.click('#refresh');
+    await until(
+      () => panel.inspect('!document.querySelector("#loading").checkVisibility()'),
+      'Patreon refresh',
+    );
+    assert.equal(await page.getAttribute('body', 'data-clicks'), '0');
+    await panel.toggleOptions('#sequential');
+    await panel.click('#download');
+    await until(
+      async () => f.active.has(66) || (await panel.inspect('!!document.querySelector(".failed")')),
+      'direct Patreon file',
+    );
+    assert.ok(f.active.has(66), logs.at(-1));
+    await until(
+      () =>
+        panel.inspect('document.querySelector("#progress").value === 99'),
+      '99 preview-only skips while the linked file downloads',
+    );
+    assert.equal(await panel.inspect('document.querySelector("#statistics").textContent'), '100 files · 0 saved · 0 failed');
+    f.active.get(66)();
+    await until(
+      () =>
+        panel.inspect(
+          '!!document.querySelector(".saved") && !document.querySelector("dialog").open',
+        ),
+      'completion of 100 selected images',
+    );
+    await panel.count(100, 100);
+    await panel.inspect('document.querySelector("main").scrollTop = 10000000');
+    await until(() => panel.inspect('!!document.querySelector(".tiles:last-child .tile:last-child .skipped")'),
+      'skipped result on a previously unmounted thumbnail');
+    await panel.inspect('document.querySelector("main").scrollTop = 0');
+    await until(() => panel.inspect('!!document.querySelector(".saved")'), 'saved result after scrolling back');
+    assert.equal(
+      await panel.inspect('document.querySelector(".skipped").closest(".tile").title'),
+      'No high-resolution file',
+    );
+    assert.equal(await page.getAttribute('body', 'data-clicks'), '0');
+    assert.equal(page.url(), feed);
+    assert.deepEqual(f.hits, [66]);
+    const savedFile = (await readdir(output)).find((name) => /^Fixture \d+\.png$/.test(name));
+    assert.ok(savedFile);
+    assert.deepEqual(await readFile(join(output, savedFile)), f.file);
+    t.diagnostic(
+      '100 Patreon images scanned, refreshed and processed with zero source-page clicks.',
+    );
+
+    // Retry a previously skipped image once the feed supplies the gallery image itself.
+    const galleryUrl = f.url + 'file/67.jpg?token-hash=private&token-time=456';
+    await page.evaluate((url) => {
+      const image = document.querySelector('[data-media-id="m1"]');
+      image.dataset.tag = 'gallery-image';
+      image.removeAttribute('data-src');
+      image.src = url;
+    }, galleryUrl);
+    await until(
+      () => panel.inspect('document.querySelectorAll(".tile img")[1].src.includes("file/67.jpg")'),
+      'updated gallery src',
+    );
+    await panel.click('#none');
+    await panel.inspect('document.querySelectorAll(".tile")[1].click()');
+    await panel.count(1, 100);
+    await panel.click('#download');
+    await until(() => f.active.has(67), 'signed gallery transfer');
+    f.active.get(67)();
+    await until(
+      () =>
+        panel.inspect(
+          'document.querySelector("dialog[open] #cancel:enabled")?.textContent==="Done"',
+        ),
+      'enabled Done button',
+    );
+    assert.equal(
+      await panel.inspect('document.querySelector("#statistics").textContent'),
+      '1 file · 1 saved · 0 failed',
+    );
+    await panel.click('#cancel');
+    assert.ok(await panel.inspect('!document.querySelector("dialog").open'));
+    await until(
+      () => panel.inspect('!!document.querySelectorAll(".tile")[1].querySelector(".saved")'),
+      'green check on retry',
+    );
+    const [galleryFile] = await worker.evaluate(
+      (url) => chrome.downloads.search({ url }),
+      galleryUrl,
+    );
+    assert.equal(galleryFile.state, 'complete');
+    assert.deepEqual(await readFile(galleryFile.filename), f.file);
+    // The console must not reveal even the path of a signed image.
+    assert.deepEqual(await galleryDetails, {
+      candidates: 1,
+      previewOnly: false,
+      width: 128,
+      height: 128,
+    });
+    assert.ok(logs.some((line) => line.includes('patreon image 1 of 1 saved')));
+    assert.ok(logs.every((line) => !line.includes('private') && !line.includes('file/67.jpg')));
+    assert.equal(await page.getAttribute('body', 'data-clicks'), '0');
+
+    await panel.click('#none');
+    await panel.inspect('document.querySelectorAll(".tile")[2].click()');
+    await panel.click('#download');
+    await until(
+      () =>
+        panel.inspect(
+          'document.querySelector("dialog[open] #cancel")?.textContent === "Done" && document.querySelector("#progress").value === 1',
+        ),
+      'skipped summary',
+    );
+    assert.equal(await panel.inspect('document.querySelector("#statistics").textContent'), '1 file · 0 saved · 0 failed');
+    await panel.escape();
+    assert.ok(await panel.inspect('!document.querySelector("dialog").open'));
+    t.diagnostic(
+      'Signed gallery file saved intact. Done and Escape close the summary.',
+    );
+
+    // The same tab and host use the generic adapter after leaving the Posts feed.
+    f.reset();
+    const cover = f.url + 'file/68.jpg?token-hash=private';
+    await page.evaluate(({ base, cover }) => {
+      history.pushState({}, '', '/cw/Fixture');
+      document.body.innerHTML = `
+        <nav><img class="avatar" alt="" src="${base}thumb/1.svg"></nav>
+        <main><a href="${base}file/99.jpg" data-preview-only="true">
+          <picture><source media="(min-width: 1px)" srcset="${cover}">
+            <img alt="" aria-hidden="true" src="${base}file/69.jpg"></picture>
+        </a></main>`;
+    }, { base: f.url, cover });
+    await selectFeed(panel, 2);
+    await until(
+      () =>
+        panel.inspect(`document.querySelectorAll(".tile img")[1]?.src === ${JSON.stringify(cover)}`),
+      'responsive cover on the creator homepage',
+    );
+    await panel.click('.tile');
+    await panel.click('#refresh');
+    await panel.count(1, 2);
+    await until(
+      () => panel.inspect('document.querySelector("#download").matches(":enabled")'),
+      'reconnected to the same page after refresh',
+    );
+    await panel.click('#download');
+    await until(() => f.active.has(68), 'generic cover download');
+    f.active.get(68)();
+    await until(() => panel.inspect('!!document.querySelector(".saved")'), 'saved cover');
+    assert.deepEqual(f.hits, [68]);
+    const [download] = await worker.evaluate((url) => chrome.downloads.search({ url }), cover);
+    assert.equal(download.state, 'complete');
+    assert.ok(logs.some((line) => line.includes('generic image 1 of 1 ready')));
+    assert.ok(logs.every((line) => !line.includes('private')));
+    t.diagnostic('The creator homepage used the displayed image, including its original query string.');
+
+    await until(() => panel.inspect('!document.querySelector("dialog").open'), 'cover dialog closed');
+    const single = 'https://www.patreon.com/Fixture/posts/a-lake-123';
+    let total = 3;
+    await page.route(single, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<nav><img src="${f.url}thumb/41.svg"></nav>
+          <div data-tag="post-card">
+            ${Array.from({ length: total }, (_, i) =>
+          `<img data-tag="gallery-image" src="${f.url}thumb/${i}.svg">`,
+        ).join('')}
+            <div data-testid="full-post-wrapper">
+              <h1 data-tag="post-title">The lake</h1>
+              <a href="/Fixture"><img src="${f.url}thumb/42.svg"></a>
+            </div>
+          </div>
+          <article data-post-id="456"><h2>Other post</h2>
+            <img data-tag="gallery-image" src="${f.url}thumb/43.svg">
+          </article>`,
+      }),
+    );
+    await page.goto(single);
+    await panel.count(0, 3);
+    assert.equal(await panel.inspect('document.querySelector(".title").textContent'), 'The lake');
+    total = 4;
+    await page.reload();
+    await panel.count(0, 4);
+    t.diagnostic('Single-post navigation and reload refreshed automatically, excluding unrelated images.');
+
+    const grid = 'https://x.com/author/media?filter=photo';
+    await context.route('https://pbs.twimg.com/**', (route) =>
+      route.fulfill({ contentType: 'image/png', body: f.file }),
+    );
+    // The native panel has its own network target, separate from the page above.
+    const previews = [];
+    const stopPreviews = panel.listen(({ method, params }) => {
+      if (method !== 'Fetch.requestPaused') {
+        return;
+      }
+      const url = new URL(params.request.url);
+      const size = url.searchParams.get('name');
+      previews.push(size);
+      const missing = url.pathname === '/media/other' && size === 'medium';
+      void panel.send('Fetch.fulfillRequest', {
+        requestId: params.requestId,
+        responseCode: missing ? 404 : 200,
+        responseHeaders: [{ name: 'Content-Type', value: 'image/png' }],
+        body: missing ? '' : f.file.toString('base64'),
+      });
+    });
+    await panel.send('Fetch.enable', { patterns: [{ urlPattern: 'https://pbs.twimg.com/*' }] });
+    await page.route(grid, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<main><div data-testid="cellInnerDiv">
+          <li><a href="/author/status/501/photo/1">
+            <img src="https://pbs.twimg.com/media/first?format=jpg&amp;name=240x240">
+            <svg aria-hidden="true"></svg>
+          </a></li>
+          <li><a href="/author/status/502/photo/1">
+            <img src="https://pbs.twimg.com/media/other?format=jpg&amp;name=240x240">
+            <svg aria-hidden="true"></svg>
+          </a></li>
+        </div></main>`,
+      }),
+    );
+    await page.goto(grid);
+    await selectFeed(panel, 2);
+    assert.equal(await panel.inspect('document.querySelectorAll(".post").length'), 0);
+    assert.deepEqual(
+      await panel.inspect('Array.from(document.querySelector(".tiles").children, tile => tile.ariaLabel)'),
+      ['Image 1', 'Image 2'],
+    );
+    await panel.toggleOptions('#auto-select');
+    await panel.click('.tile');
+    await panel.count(1, 2);
+    // Only the page world can see these properties. No DOM mutation triggers a scan.
+    await page.evaluate(() => {
+      document.body.dataset.clicks = '0';
+      document.addEventListener('click', () => {
+        document.body.dataset.clicks = String(Number(document.body.dataset.clicks) + 1);
+      });
+      const media = (name, type = 'photo') => ({
+        type,
+        media_url_https: 'https://pbs.twimg.com/media/' + name,
+      });
+      document.querySelectorAll('a').forEach((link, i) => {
+        const tweet = {
+          rest_id: String(501 + i),
+          legacy: {
+            extended_entities: {
+              media: [
+                media('first.jpg'), media('video.jpg', 'video'), media('second.png'),
+                media('third.jpg'), media('third.jpg'),
+                { type: 'photo', media_url_https: 'https://other.example.test/media/bad.jpg' },
+              ]
+            }
+          },
+        };
+        link.__reactFiber$fixture = { return: { memoizedProps: { tweet } } };
+      });
+    });
+    await panel.click('#refresh');
+    await panel.count(3, 4);
+    assert.deepEqual(
+      await panel.inspect('Array.from(document.images, image => new URL(image.src).pathname)'),
+      ['/media/first', '/media/second', '/media/third', '/media/other'],
+    );
+
+    async function checkPreviews(expected) {
+      await until(
+        () => panel.inspect(`document.querySelector('#loading').hidden &&
+          Array.from(document.images).every(image => image.complete && image.naturalWidth)`),
+        'decoded X previews',
+      );
+      assert.deepEqual(
+        await panel.inspect(`Array.from(document.images, image =>
+          new URL(image.currentSrc).searchParams.get('name'))`),
+        expected,
+      );
+    }
+
+    await checkPreviews(['240x240', 'small', 'small', '240x240']);
+    await panel.size(800);
+    for (let i = 0; i < 4; i++) {
+      await panel.click('#larger');
+    }
+    await checkPreviews(['small', 'small', 'small', 'small']);
+    await panel.size(810, 900, 2);
+    for (let i = 0; i < 4; i++) {
+      await panel.click('#larger');
+    }
+    await checkPreviews(['medium', 'medium', 'medium', '240x240']);
+    assert.ok(await panel.inspect(`!document.images[3].srcset &&
+      document.images[3].currentSrc === document.images[3].src`));
+    assert.deepEqual(new Set(previews), new Set(['240x240', 'small', 'medium']));
+    await panel.count(3, 4);
+    const original = await resolveFirstImage();
+    assert.equal(original.kind, 'ready');
+    assert.equal(original.url, 'https://pbs.twimg.com/media/first?format=jpg&name=orig');
+    for (let i = 0; i < 8; i++) {
+      await panel.click('#smaller');
+    }
+    await panel.size(320);
+    t.diagnostic('X previews followed tile size and display density, recovered from a 404 and kept the original download URL.');
+    assert.equal(await page.getAttribute('body', 'data-clicks'), '0');
+    assert.equal(page.url(), grid);
+    t.diagnostic('The panel followed X automatically and refreshed multi-photo data without opening a post.');
+
+    // X keeps the grid mounted and fills empty carousel slots as the user navigates.
+    const slide = (name) =>
+      `<div data-testid="swipe-to-dismiss"><img src="https://pbs.twimg.com/media/${name}?format=jpg&amp;name=large"></div>`;
+    await page.evaluate((slides) => {
+      history.pushState({}, '', '/author/status/502/photo/1');
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        `<div role="dialog"><div aria-roledescription="carousel"><ul role="list">
+          ${slides.map((html) => `<li role="listitem">${html}</li>`).join('')}
+        </ul></div></div>`,
+      );
+    }, [slide('other'), slide('revealed'), '', '']);
+    await selectFeed(panel, 2);
+    await panel.toggleOptions('#auto-select');
+    await panel.click('.tile');
+    await panel.count(1, 2);
+
+    async function moveToPhoto(number, total) {
+      await panel.inspect('window.oldTile = document.querySelector(".tile"); true');
+      await page.evaluate((n) => history.replaceState({}, '', '/author/status/502/photo/' + n), number);
+      await until(() => panel.inspect('!window.oldTile.isConnected'), 'viewer route change');
+      await panel.count(total - 1, total);
+    }
+
+    await moveToPhoto(2, 2);
+    for (const [index, name] of [[2, 'next'], [3, 'last']]) {
+      await page.evaluate(({ index, html }) => {
+        document.querySelectorAll('[role="listitem"]')[index].innerHTML = html;
+      }, { index, html: slide(name) });
+      await panel.count(index, index + 1);
+      assert.equal(
+        await panel.inspect('new URL(Array.from(document.images).at(-1).src).pathname'),
+        '/media/' + name,
+      );
+      await moveToPhoto(index + 1, index + 1);
+    }
+    await moveToPhoto(3, 4);
+    assert.deepEqual(
+      await panel.inspect('Array.from(document.images, image => new URL(image.src).pathname)'),
+      ['/media/other', '/media/revealed', '/media/next', '/media/last'],
+    );
+    assert.equal(await panel.inspect('document.querySelectorAll(".post").length'), 0);
+    await page.evaluate(() => {
+      history.back();
+      document.querySelector('[role="dialog"]').remove();
+    });
+    await panel.count(6, 7);
+    assert.equal(await page.getAttribute('body', 'data-clicks'), '0');
+    assert.equal(page.url(), grid);
+    t.diagnostic('Four X photos stayed in order across slide changes and returned to Media without duplicates.');
+
+    // A new tile can render before its component receives the rest of the photos.
+    // The badge is a sibling of the link, and attaching the data does not change the DOM.
+    await page.evaluate(() => {
+      document.querySelector('main').insertAdjacentHTML(
+        'beforeend',
+        `<li data-testid="mediaGridItem"><a href="/author/status/503/photo/1">
+          <img src="https://pbs.twimg.com/media/lake?format=jpg&amp;name=240x240">
+        </a><svg aria-hidden="true"></svg></li>`,
+      );
+    });
+    await panel.count(7, 8);
+    await panel.click('.tile:last-child[data-key*="503"]');
+    await panel.count(6, 8);
+    await page.evaluate(() => {
+      const link = document.querySelector('a[href*="/503/"]');
+      const media = ['lake.jpg', 'sky.png'].map((name) => ({
+        type: 'photo',
+        media_url_https: 'https://pbs.twimg.com/media/' + name,
+      }));
+      const result = { rest_id: '503', legacy: { extended_entities: { media } } };
+      link.__reactFiber$fixture = {
+        return: { memoizedProps: { itemContent: { tweet_results: { result } } } },
+      };
+    });
+    await panel.count(7, 9);
+    assert.deepEqual(
+      await panel.inspect('Array.from(document.images, image => new URL(image.src).pathname).slice(-2)'),
+      ['/media/lake', '/media/sky'],
+    );
+    assert.equal(await page.getAttribute('body', 'data-clicks'), '0');
+    assert.equal(page.url(), grid);
+    t.diagnostic('The second X photo appeared automatically with the first still deselected.');
+    await panel.send('Fetch.disable');
+    stopPreviews();
+
+    // Host permissions alone must never open a panel or start scanning a second tab.
+    const other = await context.newPage();
+    const otherUrl = 'https://www.patreon.com/Other';
+    await other.route(f.url + 'file/69.jpg', (route) =>
+      route.fulfill({ contentType: 'image/png', body: f.file }),
+    );
+    await other.route(otherUrl, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<main><img data-src="${f.url}file/69.jpg"></main>`,
+      }),
+    );
+    await other.goto(otherUrl);
+    await other.bringToFront();
+    const otherId = await activeTabId();
+    assert.notEqual(otherId, tabId);
+    const scanned = () =>
+      worker.evaluate(async (tabId) => {
+        const [check] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: () => Boolean(globalThis.snapScrapeInstalled),
+        });
+        return check.result;
+      }, otherId);
+    await until(() => panel.inspect('document.hidden'), 'panel hidden on an untouched tab');
+    assert.equal((await panels()).length, 1);
+    assert.equal(await scanned(), false);
+
+    // A background reload must reconnect to the original source, even with another tab active.
+    await page.reload();
+    await selectFeed(panel, 2);
+    assert.equal(await scanned(), false);
+    const otherPanel = await open(other, otherId);
+    await otherPanel.count(0, 1);
+    assert.ok(await otherPanel.inspect('!document.querySelector("#advanced-mode").checked'));
+    await otherPanel.click('.tile');
+    await until(() => f.active.has(69), 'new tab downloads its first selection on demand');
+    assert.ok(await otherPanel.inspect('!document.querySelector("dialog[open]")'));
+    f.active.get(69)();
+    await until(async () => await otherPanel.summary() === '1 selected · 1 saved · 0 failed', 'default download');
+    await otherPanel.click('#advanced-mode');
+    await selectFeed(otherPanel, 1);
+    t.diagnostic('A new tab started empty, downloaded on click, and opened Batch Mode with no manual selections.');
+    assert.equal((await panels()).length, 2);
+    assert.equal(await panel.inspect(`new Promise(resolve => {
+      const port = chrome.tabs.connect(${otherId}, {name:'gallery', frameId:0});
+      port.onMessage.addListener(() => resolve('received another tab’s gallery'));
+      port.onDisconnect.addListener(() => resolve('disconnected'));
+    })`), 'disconnected');
+
+    assert.deepEqual(await options(panel), [false, false, false, false, false]);
+    assert.deepEqual(await options(otherPanel), [false, false, false, false, false]);
+    await otherPanel.toggleOptions('#sequential', '#bottom-up', '#handle-folder');
+
+    // Check both live broadcasts and the initial progress request of a reopened panel.
+    await otherPanel.click('#download');
+    await until(
+      async () => f.active.has(69) || (await otherPanel.inspect('!!document.querySelector(".failed")')),
+      'second tab transfer',
+    );
+    assert.ok(f.active.has(69), logs.at(-1));
+    assert.ok(await otherPanel.inspect('document.querySelector("dialog").open'));
+    await page.bringToFront();
+    await until(() => panel.inspect('!document.hidden && !document.querySelector("#download").disabled'), 'independent download available');
+    assert.ok(await panel.inspect('!document.querySelector("dialog").open'));
+    await panel.click('#close');
+    await until(async () => (await panels()).length === 1, 'first panel closed');
+    panel = await open();
+    await panel.count(2, 2);
+    assert.deepEqual(await options(panel), [false, false, false, false, false]);
+    assert.deepEqual(await options(otherPanel), [false, true, true, false, true]);
+    assert.ok(await panel.inspect('!document.querySelector("#download").disabled'));
+    assert.ok(await panel.inspect('!document.querySelector("dialog").open'));
+    const progress = (panel) => panel.inspect('chrome.runtime.sendMessage({type:"progress"})');
+    assert.equal(await progress(panel), null);
+    const secondBatch = await progress(otherPanel);
+    assert.equal(secondBatch.tabId, otherId);
+    assert.equal(secondBatch.total, 1);
+
+    // Even a panel that knows the other tab's batch ID cannot act as its worker.
+    await otherPanel.inspect('window.originalTile = document.querySelector(".tile"); true');
+    const forged = { ...secondBatch, done: true, failed: 1 };
+    await panel.inspect(`chrome.runtime.sendMessage({ type:"status", tabId:${otherId}, progress:${JSON.stringify(forged)} })`);
+    await panel.inspect(`chrome.runtime.sendMessage({ type:"attach", tabId:${otherId} })`);
+    await otherPanel.inspect(`chrome.runtime.sendMessage({ type:"cancel", tabId:${tabId}, id:"${secondBatch.id}" })`);
+    assert.deepEqual(await progress(otherPanel), secondBatch);
+    assert.ok(await otherPanel.inspect('window.originalTile.isConnected && document.querySelector("dialog").open'));
+    assert.equal(await otherPanel.inspect('document.querySelector("#progress-title").textContent'), 'Downloading');
+
+    const firstUrl = 'https://www.patreon.com/First';
+    await page.route(firstUrl, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<main><img data-src="${f.url}file/70.jpg"><img data-src="${f.url}file/71.jpg"></main>`,
+      }),
+    );
+    await page.goto(firstUrl);
+    await until(() => panel.inspect('document.querySelector(".tile img")?.src.endsWith("file/70.jpg")'), 'first tab fixture');
+    await selectFeed(panel, 2);
+    await panel.click('#download');
+    await until(() => f.active.has(70) && f.active.has(71), 'first tab parallel transfers');
+    assert.ok(f.active.has(69));
+    const firstBatch = await progress(panel);
+    assert.equal(firstBatch.tabId, tabId);
+    assert.equal(firstBatch.total, 2);
+    assert.notEqual(firstBatch.id, secondBatch.id);
+    assert.equal(await otherPanel.inspect('document.querySelector("#progress").max'), 1);
+    await until(async () => await worker.evaluate(async () =>
+      (await chrome.downloads.search({ state: 'in_progress' })).filter(file => file.filename.endsWith('.png')).length === 3,
+    ), 'three named transfers across two queues');
+
+    // A delayed filename event can wake the worker before the next polling interval.
+    let stopped = false;
+    await lifecycle.send('ServiceWorker.disable');
+    await lifecycle.send('ServiceWorker.enable');
+    lifecycle.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+      if (versions.some((entry) => entry.versionId === running.versionId && entry.runningStatus === 'stopped')) {
+        stopped = true;
+      }
+    });
+    await lifecycle.send('ServiceWorker.stopWorker', { versionId: running.versionId });
+    await until(() => stopped, 'worker stopped with two batches');
+    assert.deepEqual(await progress(otherPanel), secondBatch);
+    assert.deepEqual(await progress(panel), firstBatch);
+    await until(() => version.runningStatus === 'running', 'both queues restored');
+    worker = context.serviceWorkers().find((entry) => entry.url() === worker.url());
+    await panel.inspect(`chrome.runtime.sendMessage({type:"cancel", id:"${secondBatch.id}"})`);
+    assert.deepEqual(await progress(otherPanel), secondBatch);
+    await panel.click('#cancel');
+    await until(() => f.active.size === 1 && f.active.has(69), 'only the first tab cancelled');
+    assert.equal(await progress(panel), null);
+    assert.deepEqual(await progress(otherPanel), secondBatch);
+    assert.ok(await otherPanel.inspect('document.querySelector("dialog").open'));
+    assert.ok(f.active.has(69));
+    f.active.get(69)();
+    await until(() => panel.inspect('!document.querySelector("dialog").open && !document.querySelector("#download").disabled'), 'first tab available after cancellation');
+    assert.equal(await panel.inspect('document.querySelector("#statistics").textContent'), '2 files · 0 saved · 0 failed');
+    await other.bringToFront();
+    await until(() => otherPanel.inspect('!document.querySelector("dialog").open && !!document.querySelector(".saved")'), 'second tab delivered the file');
+    assert.equal(await otherPanel.inspect('document.querySelector("#statistics").textContent'), '1 file · 1 saved · 0 failed');
+    t.diagnostic('Two independent batches survived worker restart. Cancelling one left the other running.');
+
+    await otherPanel.click('#none');
+    await page.bringToFront();
+    await until(() => panel.inspect('!document.hidden'), 'original panel visible');
+    await panel.count(2, 2);
+    await other.bringToFront();
+    await until(() => otherPanel.inspect('!document.hidden'), 'second panel visible');
+    await otherPanel.count(0, 1);
+
+    await otherPanel.click('#close');
+    await until(async () => (await panels()).length === 1, 'only the second panel closed');
+    await other.reload();
+    await page.bringToFront();
+    await until(() => panel.inspect('!document.hidden'), 'original panel still open');
+    await other.bringToFront();
+    await until(() => panel.inspect('document.hidden'), 'original panel hidden again');
+    assert.equal((await panels()).length, 1);
+    assert.equal(await scanned(), false);
+    const reopened = await open(other, otherId);
+    await selectFeed(reopened, 1);
+    assert.deepEqual(await options(reopened), [false, true, true, false, true]);
+    await reopened.click('#download');
+    await until(() => f.active.has(69), 'transfer before closing the source tab');
+    await other.close();
+    await until(() => f.active.size === 0, 'tab close stopped its transfer');
+    await until(async () => worker.evaluate(async (id) =>
+        !(await chrome.storage.session.getKeys()).some((key) =>
+          key === 'options:' + id || key === 'queue:' + id || key.startsWith('queue:' + id + ':')),
+      otherId), 'removed tab settings and order');
+    await panel.count(2, 2);
+    assert.deepEqual(await options(panel), [false, false, false, false, false]);
+    t.diagnostic('Opening, switching, reloading and closing kept both panels on their own tabs.');
+
+    f.reset();
+    const twin = await context.newPage();
+    const sameUrl = 'https://www.patreon.com/Identical';
+    const markup = [100, 114].map((from) => {
+      const images = Array.from({ length: 14 }, (_, index) => {
+        const n = from + index;
+        return `<img data-media-id="${n}" data-src="${f.urls[n % 3]}file/${n}.jpg">`;
+      });
+      return `<article><h2>Group ${from}</h2>${images.join('')}</article>`;
+    }).join('');
+    for (const source of [page, twin]) {
+      await source.route(sameUrl, (route) => route.fulfill({ contentType: 'text/html', body: markup }));
+      for (const base of f.urls) {
+        await source.route(base + 'file/**', (route) =>
+          route.fulfill({ contentType: 'image/png', body: f.file }),
+        );
+      }
+    }
+    await twin.goto(sameUrl);
+    await twin.bringToFront();
+    const twinId = await activeTabId();
+    let twinPanel = await open(twin, twinId);
+    await twinPanel.count(0, 28);
+    await twinPanel.click('#advanced-mode');
+    await selectFeed(twinPanel, 28);
+    const stale = await twinPanel.inspect(`(async () => {
+      const [{ documentId }] = await chrome.scripting.executeScript({ target: { tabId: ${twinId} }, func: () => true });
+      const port = chrome.tabs.connect(${twinId}, { name: 'gallery', documentId });
+      const feed = await new Promise(resolve => port.onMessage.addListener(resolve));
+      port.disconnect();
+      return {
+        type: 'begin', target: { tabId: ${twinId}, documentId, source: feed.source },
+        keys: [feed.groups[0].images[0].key], mode: 'sequential', options: {}
+      };
+    })()`);
+    const begin = (current, request) => current.inspect(`chrome.runtime.sendMessage(${JSON.stringify(request)}).then(Boolean)`);
+    assert.equal(await begin(panel, stale), false);
+    assert.equal(await begin(twinPanel, {
+      ...stale, target: {
+        ...stale.target, source: { ...stale.target.source, session: 'another-session' },
+      }
+    }), false);
+    assert.deepEqual(await options(twinPanel), [false, false, true, false, true]);
+    await twinPanel.toggleOptions('#auto-select', '#bottom-up');
+    await twinPanel.click('.post input');
+    const scrollTop = (panel) => panel.inspect('document.querySelector("#viewport").scrollTop');
+    await until(() => twinPanel.inspect('document.querySelector(".tiles")?.children.length > 1'), 'second gallery layout');
+    await twinPanel.inspect('document.querySelector("#viewport").scrollTop=320');
+    await until(async () => await scrollTop(twinPanel) === 320, 'second gallery scroll');
+    await page.goto(sameUrl);
+    await page.bringToFront();
+    await panel.count(0, 28);
+    await panel.click('.post input');
+    for (let i = 0; i < 3; i++) {
+      await twin.bringToFront();
+      await until(() => twinPanel.inspect('!document.hidden'), 'second identical URL');
+      await twinPanel.count(14, 28);
+      assert.equal(await scrollTop(twinPanel), 320);
+      assert.ok(await twinPanel.inspect('document.querySelector("#auto-select").checked'));
+      await page.bringToFront();
+      await until(() => panel.inspect('!document.hidden'), 'first identical URL');
+      await panel.count(14, 28);
+      assert.equal(await scrollTop(panel), 0);
+      assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
+    }
+    await panel.click('#download');
+    await until(() => f.active.size === 12, 'full pool in the first tab');
+    await twin.bringToFront();
+    await twinPanel.click('#download');
+    await until(() => twinPanel.inspect('document.querySelector("dialog").open'), 'waiting batch');
+    assert.equal((await progress(twinPanel)).active, 0);
+    assert.equal(f.hits.length, 12);
+    await worker.evaluate((tabId) => chrome.sidePanel.close({ tabId }), twinId);
+    await until(async () => (await panels()).length === 1, 'closed waiting panel');
+    twinPanel = await open(twin, twinId);
+    await twinPanel.count(14, 28);
+    await until(() => twinPanel.inspect('document.querySelector("dialog").open'), 'reopened waiting batch');
+    await until(async () => await scrollTop(twinPanel) === 320, 'reopened scroll position');
+    f.active.get(100)();
+    await until(() => f.active.has(114), 'next available slot awarded to the waiting tab');
+    assert.equal(f.hits.length, 13);
+    assert.equal(f.peak(), 12);
+    await panel.click('#cancel');
+    await until(() => f.active.size === 12 && [...f.active.keys()].every((id) => id >= 114), 'second tab filled the pool');
+    assert.equal(f.peak(), 12);
+    await twinPanel.click('#cancel');
+    await until(() => !f.active.size, 'pool drained');
+    for (const current of [panel, twinPanel]) {
+      await until(() => current.inspect('!document.querySelector("dialog").open'), 'batch closed');
+      await current.inspect('document.querySelector("#viewport").scrollTop=0');
+    }
+    await until(() => panel.inspect('!!document.querySelector(".saved")'), 'first tab result');
+    assert.ok(await twinPanel.inspect('!document.querySelector(".saved")'));
+    t.diagnostic('Same-URL tabs retained different selections, results and scroll positions. Combined peak was 12.');
+
+    // Request the very same image in both tabs with different folder preferences.
+    f.reset();
+    for (const current of [panel, twinPanel]) {
+      await current.click('#none');
+      await current.click('.tile');
+      await current.click('#download');
+    }
+    await until(() => f.active.size === 2, 'two transfers of one URL');
+    assert.deepEqual(f.hits, [100, 100]);
+    const pair = await until(async () => {
+      const active = await worker.evaluate(() => chrome.downloads.search({ state: 'in_progress' }));
+      return active.length === 2 && active.every((file) => file.filename.endsWith('.png')) && active;
+    }, 'both same-URL filenames');
+    assert.notEqual(basename(pair[0].filename), basename(pair[1].filename));
+    await panel.click('#cancel');
+    await until(() => f.active.size === 1, 'only the folder transfer remains');
+    for (const release of f.active.values()) release();
+    await until(
+      () => twinPanel.inspect('!!document.querySelector(".saved") && !document.querySelector("dialog").open'),
+      'second tab result and manual download summary closing',
+    );
+    const [completed] = await worker.evaluate(() => chrome.downloads.search({
+      state: 'complete',
+      limit: 1,
+      orderBy: ['-endTime']
+    }));
+    assert.equal(completed.url, pair[0].url);
+    assert.equal(completed.filename, join(output, 'www.patreon.com', basename(completed.filename)));
+    assert.ok(await panel.inspect('!document.querySelector(".saved")'));
+    await twin.reload();
+    await twinPanel.count(0, 28);
+    assert.equal(await begin(twinPanel, stale), false);
+    assert.equal(await scrollTop(twinPanel), 0);
+    assert.ok(await twinPanel.inspect('!document.querySelector(".saved")'));
+    await panel.count(1, 28);
+    t.diagnostic('Identical image URLs received unique names. Only the uncancelled tab saved a file.');
+
+    f.reset();
+    await twinPanel.click('#advanced-mode');
+    await twinPanel.count(0, 28);
+    assert.ok(await twinPanel.inspect('!document.querySelector("dialog[open]")'));
+    assert.ok(await twinPanel.inspect('!document.querySelector("#download").checkVisibility()'));
+    assert.ok(await footerFits(twinPanel));
+    assert.ok(await twinPanel.inspect('document.querySelector("#download").disabled'));
+    assert.ok(await twinPanel.inspect('document.querySelector("#auto-select").disabled'));
+    assert.equal(f.hits.length, 0);
+    await dragTiles(twinPanel, 0, 1, 0, async () => {
+      await until(() => twinPanel.inspect('document.querySelectorAll(".tile[aria-pressed=true]").length === 2'),
+        'on-demand selection preview');
+      await twinPanel.count(0, 28);
+      assert.equal(f.hits.length, 0);
+    });
+    await twinPanel.count(2, 28);
+    await twinPanel.click('.tile');
+    await twinPanel.count(1, 28);
+    await until(() => f.active.size === 2, 'two on-demand transfers');
+    assert.ok(await twinPanel.inspect('document.querySelector("#loading").checkVisibility()'));
+    assert.deepEqual(f.hits.slice().sort(), [100, 101]);
+    assert.ok(await twinPanel.inspect('!document.querySelector("dialog").open'));
+    await twinPanel.click('#advanced-mode');
+    await twinPanel.count(0, 28);
+    assert.ok(await downloadOverGrid(twinPanel));
+    assert.ok(await footerFits(twinPanel));
+    assert.ok(await twinPanel.inspect('document.querySelector("#loading").checkVisibility()'));
+    await twinPanel.inspect('[...document.querySelectorAll(".tile")].slice(2, 7).forEach(tile => tile.click())');
+    await twinPanel.count(5, 28);
+    for (const release of f.active.values()) release();
+    await until(() => twinPanel.inspect('document.querySelectorAll(".saved").length === 2'),
+      'on-demand results after switching back to manual downloads');
+    await until(() => twinPanel.inspect('!document.querySelector("#download").disabled'),
+      'manual downloads available again');
+    await until(() => twinPanel.inspect('!document.querySelector("#loading").checkVisibility()'),
+      'download bar hidden after the last transfer');
+    assert.ok(await twinPanel.inspect('!document.querySelector("dialog").open'));
+
+    f.reset();
+    await twinPanel.toggleOptions('#auto-select', '#sequential');
+    const manualOptions = await options(twinPanel);
+    await twinPanel.click('#advanced-mode');
+    await twinPanel.count(5, 28);
+    assert.ok(await twinPanel.inspect('document.querySelector("#confirm-on-demand").matches(":modal")'));
+    assert.equal(await twinPanel.inspect('document.querySelector("#on-demand-message").textContent'),
+      'This will deselect all selected images');
+    assert.equal(await twinPanel.inspect('document.activeElement.textContent'), 'Cancel');
+    await twinPanel.screenshot('confirm-on-demand');
+    await twinPanel.click('#confirm-on-demand [value=cancel]');
+    await twinPanel.count(5, 28);
+    assert.ok(await twinPanel.inspect('!document.querySelector("dialog[open], #advanced-mode:not(:checked), #download:disabled")'));
+    assert.deepEqual(await options(twinPanel), manualOptions);
+    assert.equal(await progress(twinPanel), null);
+    assert.deepEqual(f.hits, []);
+
+    await twinPanel.click('#advanced-mode');
+    await twinPanel.escape();
+    await until(() => twinPanel.inspect('!document.querySelector("dialog[open]")'), 'dismissed confirmation');
+    await twinPanel.count(5, 28);
+    assert.ok(await twinPanel.inspect('document.querySelector("#advanced-mode").checked'));
+    assert.equal(await progress(twinPanel), null);
+    assert.deepEqual(f.hits, []);
+
+    await twinPanel.click('#advanced-mode');
+    // Continue also clears an image selected while the confirmation is open.
+    await twin.evaluate((url) => {
+      document.querySelector('article').insertAdjacentHTML('beforeend', `<img data-src="${url}file/128.jpg">`);
+    }, f.url);
+    await twinPanel.count(6, 29);
+    assert.deepEqual(f.hits, []);
+    await twinPanel.click('#confirm-on-demand [value=continue]');
+    await twinPanel.count(0, 29);
+    assert.ok(await twinPanel.inspect('!document.querySelector("#advanced-mode:checked, dialog[open]")'));
+    assert.ok(await twinPanel.inspect('document.querySelector("#sequential").disabled'));
+    assert.equal(await twinPanel.summary(), '0 selected · 2 saved · 0 failed');
+    assert.equal(await progress(twinPanel), null);
+    assert.deepEqual(f.hits, []);
+
+    await twinPanel.click('#advanced-mode');
+    await twinPanel.click('#refresh');
+    await until(() => twinPanel.inspect('!document.querySelector("#all").disabled'), 'refreshed manual selection');
+    await twinPanel.count(0, 29);
+    assert.ok(await twinPanel.inspect('document.querySelector("#download").disabled'));
+    assert.deepEqual(await options(twinPanel), manualOptions);
+    assert.equal(await progress(twinPanel), null);
+    assert.deepEqual(f.hits, []);
+    t.diagnostic('Leaving Batch Mode cleared all selections without starting any downloads.');
+
+    // Relaunch the same profile so persistent preferences would be visible.
+    await twinPanel.toggleOptions('#bottom-up', '#ignore-small', '#handle-folder');
+    const defaults = await worker.evaluate(() => chrome.storage.session.get(['bottom-up', 'ignore-small', 'handle-folder']));
+    const [, , bottomUp, ignoreSmall, handleFolder] = await options(twinPanel);
+    assert.deepEqual(defaults, { 'bottom-up': bottomUp, 'ignore-small': ignoreSmall, 'handle-folder': handleFolder });
+    assert.ok(Object.values(defaults).some(Boolean));
+    assert.deepEqual(await persistentData(), { local: [], sync: [], databases: [] });
+    assert.equal(await twinPanel.inspect('localStorage.length'), 0);
+    assert.ok((await worker.evaluate(() => chrome.storage.session.getKeys())).some((key) => key.startsWith('clock:')));
+
+    // Also seed the three storage locations used by older builds.
+    await twinPanel.inspect('localStorage.setItem("sequential", "true")');
+    await worker.evaluate(async () => {
+      await chrome.storage.local.set({
+        'bottom-up': true, 'ignore-small': true, 'handle-folder': true,
+        sequentialQueue: { keys: ['old'] }, 'sequentialQueue:123': { keys: ['old'] },
+      });
+      await new Promise((resolve, reject) => {
+        const request = indexedDB.open('snap-scrape');
+        request.onupgradeneeded = () => request.result.createObjectStore('clocks').put(123, 'OldAuthor');
+        request.onsuccess = () => {
+          request.result.close();
+          resolve();
+        };
+        request.onerror = () => reject(request.error);
+      });
+    });
+    assert.equal((await persistentData()).local.length, 5);
+    assert.equal((await persistentData()).databases[0].name, 'snap-scrape');
+    await context.close();
+    context = await launchBrowser(profile, output);
+    worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    assert.equal(await worker.evaluate(() => chrome.runtime.id), id);
+    assert.deepEqual(await worker.evaluate(() => chrome.storage.session.getKeys()), []);
+    await until(async () => {
+      const data = await persistentData();
+      return !data.local.length && !data.databases.length;
+    }, 'cleanup of legacy preferences, queue and clocks');
+    const freshPage = context.pages()[0];
+    await freshPage.goto(f.url);
+    const freshId = await activeTabId();
+    const freshCDP = await context.browser().newBrowserCDPSession();
+    const { targetId } = (await freshCDP.send('Target.getTargets', { filter: [{ type: 'tab' }] }))
+      .targetInfos.find((target) => target.url === f.url);
+    await freshCDP.send('Extensions.triggerAction', { id, targetId });
+    const freshPanel = await connectPanel(freshCDP, `chrome-extension://${id}/panel.html?tabId=${freshId}`);
+    await freshPanel.count(0, 50);
+    assert.deepEqual(await options(freshPanel), [false, false, false, false, false]);
+    assert.equal(await freshPanel.inspect('document.querySelector("#advanced-mode").checked'), false);
+    assert.equal(await freshPanel.inspect('localStorage.length'), 0);
+    assert.deepEqual(await persistentData(), { local: [], sync: [], databases: [] });
+    t.diagnostic('Restarting Chromium with the same profile cleared all Snap Scrape settings and filename timestamps.');
+  },
+);

@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "Snap Scrape",
+  "version": "0.1.0",
+  "minimum_chrome_version": "141",
+  "description": "Browse images from the current page in a side panel. Click to save one, drag to save several, or review a batch first.",
+  "action": {
+    "default_title": "Scan this tab for images with Snap Scrape",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "19": "icons/icon19.png",
+      "20": "icons/icon20.png",
+      "24": "icons/icon24.png",
+      "28": "icons/icon28.png",
+      "32": "icons/icon32.png",
+      "40": "icons/icon40.png",
+      "48": "icons/icon48.png",
+      "64": "icons/icon64.png"
+    }
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'none'; font-src 'self'; frame-src 'none'; img-src 'self' https: http://127.0.0.1:* http://localhost:*"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "downloads",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://patreon.com/*",
+    "https://www.patreon.com/*",
+    "https://x.com/*",
+    "https://www.x.com/*",
+    "https://twitter.com/*",
+    "https://www.twitter.com/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "19": "icons/icon19.png",
+    "20": "icons/icon20.png",
+    "24": "icons/icon24.png",
+    "28": "icons/icon28.png",
+    "32": "icons/icon32.png",
+    "40": "icons/icon40.png",
+    "48": "icons/icon48.png",
+    "64": "icons/icon64.png",
+    "96": "icons/icon96.png",
+    "128": "icons/icon128.png"
+  }
+}

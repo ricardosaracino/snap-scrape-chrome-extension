@@ -1,0 +1,271 @@
+import {
+  imageUrl,
+  logPath,
+  urlFormat,
+  webUrl,
+  type Item,
+  type Post,
+  type Resolution,
+  type Source,
+} from '../model';
+
+export type Context = Omit<Source, 'session' | 'revision'>;
+
+export type Found = Post & { anchor: Element };
+
+export interface Adapter {
+  context: Context;
+  supported: boolean;
+
+  notice?(): string | undefined;
+
+  region?(element: Element): Element;
+
+  compare?(a: Element, b: Element): number;
+
+  discover(root: ParentNode): Found[];
+
+  expand?(posts: Found[], refresh: boolean, retry?: (posts: Found[]) => void): Promise<Found[]>;
+
+  resolve(item: Item, signal: AbortSignal): Promise<Resolution>;
+}
+
+export interface Site {
+  match(url: URL): boolean;
+
+  create(url: URL): Adapter;
+}
+
+export function context(adapter: string, url: URL, handle: string): Context {
+
+  return {
+    adapter,
+    url: url.href,
+    feed: url.origin + url.pathname + url.search + url.hash,
+    handle,
+  };
+}
+
+export function regions(root: ParentNode, selector: string): Element[] {
+
+  const parent = root instanceof Element && root.closest(selector);
+
+  return parent ? [parent] : Array.from(root.querySelectorAll(selector));
+}
+
+export function text(element?: Element | null) {
+
+  return element?.textContent?.trim().replace(/\s+/g, ' ') ?? '';
+}
+
+export function absolute(value?: string | null) {
+
+  return webUrl(value, document.baseURI);
+}
+
+export function pathKey(value: string) {
+
+  const url = new URL(value);
+
+  const identity = ['id', 'image', 'media', 'file', 'photo', 'url']
+    .map((name) => url.searchParams.get(name))
+    .find(Boolean);
+
+  return url.host + url.pathname + (identity ? '?' + identity.split('?')[0] : '');
+}
+
+export function srcset(value: string | null) {
+
+  // Commas inside image URLs are legal, including in CDN transformations.
+  const sources: { url: string; size: number }[] = [];
+
+  const entries = (value ?? '')
+    .trim()
+    .matchAll(/(?:^|,\s*)(\S+?)(?:\s+([\d.]+)([wx])\s*(?=,|$)|(?=,\s|$))/g);
+
+  for (const [, path, amount, unit] of entries) {
+    const url = absolute(path);
+
+    if (url) {
+      sources.push({ url, size: Number(amount || 1) * (unit === 'x' ? 1000 : 1) });
+    }
+  }
+
+  return sources.sort((a, b) => b.size - a.size);
+}
+
+export function responsiveSources(image: HTMLImageElement) {
+
+  const picture = image.closest('picture');
+
+  return [...(picture?.querySelectorAll('source') ?? []), image]
+    .filter(
+      (element) =>
+        !element.hasAttribute('media') || window.matchMedia(element.getAttribute('media')!).matches,
+    )
+    .flatMap((element) =>
+      srcset(element.getAttribute('srcset') || element.getAttribute('data-srcset')),
+    )
+    .sort((a, b) => b.size - a.size);
+}
+
+export function imageSize(image: HTMLImageElement | undefined, url: string) {
+
+  // Responsive images report density-adjusted dimensions. A lazy placeholder may also
+  // belong to a different file. Let the panel or download resolver measure those URLs.
+  const exact = image?.currentSrc === url && !image.srcset && !image.closest('picture');
+
+  return {
+    width: (exact && image.naturalWidth) || undefined,
+    height: (exact && image.naturalHeight) || undefined,
+  };
+}
+
+export function preview(image: HTMLImageElement) {
+
+  return (
+    absolute(image.dataset.src ?? image.dataset.lazySrc) ??
+    absolute(image.currentSrc) ??
+    absolute(image.getAttribute('src')) ??
+    absolute(image.dataset.original) ??
+    srcset(image.getAttribute('srcset') || image.dataset.srcset || null).at(-1)?.url
+  );
+}
+
+export function fullLink(element: Element) {
+
+  const explicit = element.closest<HTMLElement>(
+    '[data-full-src],[data-full-url],[data-full],[data-original-url]',
+  );
+
+  if (explicit) {
+    const d = explicit.dataset;
+
+    const full = absolute(d.fullSrc ?? d.fullUrl ?? d.full ?? d.originalUrl);
+
+    if (full) {
+      return full;
+    }
+  }
+
+  const link = element.closest<HTMLAnchorElement>('a[href]');
+
+  const href = absolute(link?.getAttribute('href'));
+
+  return href &&
+  !new URL(href).pathname.split('/').pop()?.includes(':') &&
+  (urlFormat(href) || link?.type.startsWith('image/') || link?.hasAttribute('download'))
+    ? href
+    : undefined;
+}
+
+export function failure(reason: string): Resolution {
+
+  return { kind: 'error', reason };
+}
+
+// A successful decode verifies that the URL actually served an image to this tab.
+export function loadImage(url: string, signal: AbortSignal): Promise<Resolution> {
+
+  if (signal.aborted) {
+    return Promise.resolve({ kind: 'cancelled' });
+  }
+
+  if (!imageUrl(url)) {
+    return Promise.resolve(failure('Invalid image link'));
+  }
+
+  return new Promise((resolve) => {
+
+    const image = new Image();
+
+    image.referrerPolicy = 'no-referrer';
+
+    const timeout = window.setTimeout(() => finish(failure('Image load timed out')), 15000);
+
+    function finish(result: Resolution) {
+
+      window.clearTimeout(timeout);
+
+      signal.removeEventListener('abort', abort);
+
+      image.onload = image.onerror = null;
+      image.removeAttribute('src');
+
+      resolve(result);
+    }
+
+    function abort() {
+
+      finish({ kind: 'cancelled' });
+    }
+
+    signal.addEventListener('abort', abort, { once: true });
+
+    image.onload = () => {
+
+      const width = image.naturalWidth;
+
+      const height = image.naturalHeight;
+
+      const loaded = webUrl(image.currentSrc || image.src);
+
+      finish(
+        width && height && loaded === url
+          ? { kind: 'ready', url, width, height }
+          : failure('Unexpected image'),
+      );
+    };
+    image.onerror = () => finish(failure('Image request rejected'));
+    image.src = url;
+  });
+}
+
+export async function direct(
+  item: Item,
+  signal: AbortSignal,
+  prefer: 'first' | 'largest' = 'first',
+): Promise<Resolution> {
+
+  if (signal.aborted) {
+    return { kind: 'cancelled' };
+  }
+
+  const candidates = item.candidates ?? [];
+
+  const diagnostics = {
+    previewOnly: !!item.previewOnly,
+    thumbnail: logPath(item.thumbnail),
+    candidates: candidates.map(logPath),
+  };
+
+  if (item.previewOnly) {
+    return { kind: 'noHighRes', reason: 'Marked as preview-only', diagnostics };
+  }
+
+  let result: Resolution = { kind: 'noHighRes' };
+
+  for (const url of candidates) {
+    const file = await loadImage(url, signal);
+
+    if (file.kind === 'cancelled' || signal.aborted) {
+      return { kind: 'cancelled' };
+    }
+
+    if (
+      result.kind !== 'ready' ||
+      (file.kind === 'ready' && file.width * file.height > result.width * result.height)
+    ) {
+      result = file;
+    }
+
+    if (prefer === 'first' && result.kind === 'ready') {
+      break;
+    }
+  }
+
+  return { ...result, diagnostics };
+}
+
+export const excluded =
+  'nav, header[role="banner"], aside, footer, [role="navigation"], [role="banner"], [aria-hidden="true"][role="presentation"], [data-ad], [data-promoted], .advertisement, .ads, .sponsored';

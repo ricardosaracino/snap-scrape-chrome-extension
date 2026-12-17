@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 328 328" role="img"
+     aria-labelledby="title">
+  <title id="title">Snap Scrape</title>
+  <g fill="#E879F9">
+    <path id="back-card" d="M60 29A26 26 0 0 1 86 3H242A26 26 0 0 1 268 29Q259 25.5 249 25.5H79Q69 25.5 60 29Z"/>
+    <path id="middle-card"
+          d="M35.5 77V73A34 34 0 0 1 69.5 39H258.5A34 34 0 0 1 292.5 73V77Q282 72 266 72H62Q46 72 35.5 77Z"/>
+    <path id="front-card" fill-rule="evenodd"
+          d="M50 86H278a37.5 37.5 0 0 1 37.5 37.5V287.5a37.5 37.5 0 0 1 -37.5 37.5H50a37.5 37.5 0 0 1 -37.5 -37.5V123.5a37.5 37.5 0 0 1 37.5 -37.5Z M161.5 105.5H228.5L184 182.5H234L119.5 311.5H114L147.5 214.5H99.5Z"/>
+  </g>
+</svg>

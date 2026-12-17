@@ -1,0 +1,956 @@
+import { xHosts } from '../adapters/x-grid';
+import { xPreviewSources } from '../adapters/x-media';
+import { Gallery } from '../gallery';
+import {
+  isSmall,
+  minImageSize,
+  type FeedUpdate,
+  type GalleryAction,
+  type Group,
+  type Item,
+  type Result,
+  type ResultUpdate,
+  type ScrollAnchor,
+  type Selection,
+} from '../model';
+import { bindSelectionBox, type DragMode } from './selection-box';
+
+const labels: Record<Result, string> = {
+  saved: 'Saved',
+  skipped: 'No high-resolution file',
+  failed: 'Download failed',
+};
+
+const svg = 'http://www.w3.org/2000/svg';
+
+const gap = 8;
+
+const sizeStep = 32;
+
+const minSize = 64;
+
+const heading = 34;
+
+type Row =
+  | { top: number; group: Group; images?: never }
+  | { top: number; group?: never; images: Item[]; start: number };
+
+interface Preview {
+  mode: DragMode;
+  hits: Set<string>;
+  initialCount: number;
+}
+
+function status(tile: HTMLElement, { result, reason }: Item) {
+
+  const existing = tile.querySelector('.result');
+
+  const description = result ? reason || labels[result] : '';
+
+  if (tile.title === description && (!result || existing?.classList.contains(result))) {
+    return;
+  }
+
+  tile.title = description;
+
+  existing?.remove();
+
+  if (result) {
+    const icon = document.createElementNS(svg, 'svg');
+
+    const use = document.createElementNS(svg, 'use');
+
+    use.setAttribute('href', '#' + result);
+    icon.classList.add('result', result);
+    icon.setAttribute('role', 'img');
+    icon.setAttribute('aria-label', description);
+    icon.append(use);
+    tile.append(icon);
+  }
+}
+
+export class Grid {
+
+  private data = new Gallery();
+
+  private visible: Item[] = [];
+
+  private grouped = true;
+
+  private previewSources?: (thumbnail: string) => string | undefined;
+
+  private ignoreSmall = false;
+
+  private filterFrame = 0;
+
+  private notice = '';
+
+  private autoSelect = document.querySelector<HTMLInputElement>('#auto-select')!;
+
+  private toast = document.querySelector<HTMLElement>('#toast')!;
+
+  private toastTimer?: number;
+
+  private viewport = document.querySelector<HTMLElement>('#viewport')!;
+
+  private canvas = document.querySelector<HTMLElement>('#rows')!;
+
+  private message = document.querySelector<HTMLElement>('#message')!;
+
+  private loading = document.querySelector<HTMLElement>('#loading')!;
+
+  private scanning = true;
+
+  private downloading = false;
+
+  private rows: Row[] = [];
+
+  private mounted = new Map<number, HTMLElement>();
+
+  private tiles = new Map<string, HTMLButtonElement>();
+
+  private preferredSize = 128;
+
+  private size = this.preferredSize;
+
+  private smaller = document.querySelector<HTMLButtonElement>('#smaller')!;
+
+  private larger = document.querySelector<HTMLButtonElement>('#larger')!;
+
+  private picks?: Set<string>;
+
+  private selectionAnchor?: string;
+
+  private preview?: Preview;
+
+  private cancelDrag: () => void;
+
+  private columns = 1;
+
+  readonly counts = { selected: 0, saved: 0, failed: 0 };
+
+  private frame = 0;
+
+  constructor(
+    private send: (action: GalleryAction) => void,
+    private enable: () => void,
+    private download: (keys: string[]) => void,
+  ) {
+
+    this.autoSelect.onchange = () => {
+
+      this.hideToast();
+
+      this.data.autoSelect = this.autoSelect.checked;
+
+      this.send({ type: 'autoSelect', enabled: this.data.autoSelect });
+    };
+
+    this.canvas.addEventListener('load', this.updateLoading, true);
+    this.canvas.addEventListener(
+      'error',
+      ({ target }) => {
+
+        // Removing the failed alternatives retries the page thumbnail just once.
+        if (
+          target instanceof HTMLImageElement &&
+          target.srcset &&
+          target.currentSrc !== target.src
+        ) {
+          target.removeAttribute('srcset');
+        }
+
+        this.updateLoading();
+      },
+      true,
+    );
+
+    this.cancelDrag = bindSelectionBox(
+      this.viewport,
+      (box, mode) => this.previewBox(box, mode),
+      (commit) => this.finishBox(commit),
+    );
+
+    this.bindZoomControls();
+
+    this.viewport.addEventListener('scroll', () => {
+
+      const anchor = this.anchor();
+
+      if (anchor) {
+        this.send({ type: 'scroll', anchor });
+      }
+
+      if (!this.frame) {
+        this.frame = requestAnimationFrame(() => {
+
+          this.frame = 0;
+          this.render();
+        });
+      }
+    });
+
+    new ResizeObserver(() => this.resize()).observe(this.viewport);
+  }
+
+  private get step() {
+
+    return this.size + gap;
+  }
+
+  private bindZoomControls() {
+
+    this.smaller.onclick = () => this.resize(Math.floor((this.size - 1) / sizeStep) * sizeStep);
+
+    this.larger.onclick = () => this.resize(this.preferredSize + sizeStep);
+
+    let previous: HTMLButtonElement | undefined;
+    let lastWheel = 0;
+    let distance = 0;
+
+    this.viewport.addEventListener(
+      'wheel',
+      (event) => {
+
+        if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.buttons) {
+          previous = undefined;
+
+          return;
+        }
+
+        // Shift can redirect a vertical wheel movement to the horizontal axis.
+        const delta = event.deltaY || event.deltaX;
+
+        if (!delta) {
+          return;
+        }
+
+        event.preventDefault();
+
+        const control = delta < 0 ? this.larger : this.smaller;
+
+        // Respond immediately, then accumulate small trackpad deltas in the same direction.
+        const continuing = control === previous && event.timeStamp - lastWheel < 150;
+
+        previous = control;
+
+        lastWheel = event.timeStamp;
+
+        distance += Math.abs(delta);
+
+        if (continuing && event.deltaMode === WheelEvent.DOM_DELTA_PIXEL && distance < 60) {
+          return;
+        }
+
+        distance = 0;
+
+        control.click();
+      },
+      { passive: false },
+    );
+  }
+
+  private resize(preferred = this.preferredSize) {
+
+    const available = this.viewport.clientWidth - 24;
+
+    if (available <= 0) {
+      return;
+    }
+
+    this.preferredSize = Math.max(minSize, preferred);
+
+    const size = Math.min(available, this.preferredSize);
+
+    const columns = Math.max(1, Math.floor((available + gap) / (size + gap)));
+
+    this.smaller.disabled = size <= minSize;
+
+    this.larger.disabled = size >= available;
+
+    if (this.size !== size || this.columns !== columns) {
+      this.size = size;
+      this.columns = columns;
+      this.layout();
+    } else {
+      this.render();
+    }
+  }
+
+  hasManualSelection() {
+
+    return this.counts.selected > 0 || (this.ignoreSmall && this.data.selection().length > 0);
+  }
+
+  clearManualSelection() {
+
+    // Include filtered images and leave the "Select new images" preference alone.
+    this.select({ type: 'select', selected: false, keys: this.data.selection() });
+  }
+
+  onDemand(enabled: boolean) {
+
+    this.cancelDrag();
+    this.hideToast();
+    this.selectionAnchor = undefined;
+    this.picks = enabled ? new Set() : undefined;
+
+    this.autoSelect.disabled = enabled || this.scanning;
+
+    this.recount();
+    this.update();
+  }
+
+  private isSelected(item: Item) {
+
+    return this.picks?.has(item.key) ?? item.selected;
+  }
+
+  selection() {
+
+    return this.visible.filter((item) => this.isSelected(item)).map((item) => item.key);
+  }
+
+  failedKeys() {
+
+    return this.visible.filter((item) => item.result === 'failed').map((item) => item.key);
+  }
+
+  filterSmall(enabled: boolean) {
+
+    if (enabled !== this.ignoreSmall) {
+      this.ignoreSmall = enabled;
+      this.layout();
+    }
+  }
+
+  private hidden(item: Item) {
+
+    return this.ignoreSmall && item.thumbnailIsFile && isSmall(item.width, item.height);
+  }
+
+  startScan() {
+
+    this.scanning = true;
+
+    this.autoSelect.disabled = true;
+
+    this.updateLoading();
+  }
+
+  clear(message: string, scanning = false) {
+
+    this.hideToast();
+
+    this.selectionAnchor = undefined;
+
+    this.picks?.clear();
+
+    this.scanning = scanning;
+    this.data = new Gallery();
+
+    this.autoSelect.disabled = true;
+
+    this.notice = message;
+
+    this.layout();
+  }
+
+  feed(update: Extract<FeedUpdate, { type: 'feed' }>, newFeed: boolean) {
+
+    if (update.reset) {
+      this.hideToast();
+      this.scanning = false;
+      this.data = new Gallery();
+      this.data.autoSelect = update.autoSelect;
+    }
+
+    if (newFeed) {
+      this.grouped = !xHosts.includes(new URL(update.source.url).hostname);
+      this.previewSources = update.source.adapter === 'x' ? xPreviewSources : undefined;
+      this.selectionAnchor = undefined;
+      this.picks?.clear();
+    }
+
+    this.notice = update.message;
+
+    this.autoSelect.disabled = !!this.picks;
+
+    for (const group of update.groups) {
+      this.data.groups.set(group.id, group);
+
+      for (const item of group.images) {
+        this.data.items.set(item.key, item);
+      }
+    }
+
+    this.data.order = update.order;
+
+    this.layout(newFeed, update.anchor);
+  }
+
+  result({ key, result, reason }: ResultUpdate) {
+
+    const item = this.data.items.get(key);
+
+    if (item) {
+      if (!this.hidden(item) && item.result !== result) {
+        this.countResult(item.result, -1);
+        this.countResult(result, 1);
+        this.enable();
+      }
+
+      item.result = result;
+      item.reason = reason;
+
+      const tile = this.tiles.get(key);
+
+      if (tile) {
+        status(tile, item);
+      }
+    }
+  }
+
+  selectAll(selected: boolean) {
+
+    this.select({ type: 'select', selected });
+
+    if (!selected && !this.picks) {
+      this.notify('New images will not be selected.');
+    }
+  }
+
+  notify(message: string) {
+
+    window.clearTimeout(this.toastTimer);
+
+    this.toast.textContent = message;
+
+    this.toastTimer = window.setTimeout(this.hideToast, 3000);
+  }
+
+  private hideToast = () => {
+
+    this.toast.textContent = '';
+  };
+
+  private selectTile(item: Item, extend: boolean) {
+
+    // Rows are virtualized, so resolve both ends in the filtered gallery order.
+    if (extend && this.selectionAnchor) {
+      const start = this.visible.findIndex(({ key }) => key === this.selectionAnchor);
+
+      const end = this.visible.indexOf(item);
+
+      if (start >= 0 && end >= 0) {
+        const range = this.visible.slice(Math.min(start, end), Math.max(start, end) + 1);
+
+        this.select({
+          type: 'select',
+          keys: range.map(({ key }) => key),
+          selected: this.isSelected(this.visible[start]),
+        });
+
+        return;
+      }
+    }
+
+    this.selectionAnchor = item.key;
+    this.select({ type: 'select', keys: [item.key], selected: !this.isSelected(item) });
+  }
+
+  private previewBox(box: DOMRect, mode: DragMode) {
+
+    const tiles = this.canvas.querySelector<HTMLElement>('.tiles')!;
+
+    // All rows use the same space-evenly grid, including rows outside the DOM.
+    const space = (tiles.clientWidth + gap - this.columns * this.step) / (this.columns + 1);
+
+    const left = tiles.offsetLeft + space;
+
+    const top = this.canvas.offsetTop;
+
+    // Only visit intersecting rows, even when adding to thousands of existing picks.
+    const hits = new Set<string>();
+
+    const initialCount = this.preview?.initialCount ?? this.counts.selected;
+
+    let count = mode === 'replace' ? 0 : initialCount;
+
+    for (let i = this.first(box.top - top); i < this.rows.length; i++) {
+      const row = this.rows[i];
+
+      const y = top + row.top;
+
+      if (y >= box.bottom) {
+        break;
+      }
+
+      if (!row.images || y + this.size <= box.top) {
+        continue;
+      }
+
+      row.images.forEach((item, column) => {
+
+        const x = left + column * (this.step + space);
+
+        if (x >= box.right || x + this.size <= box.left) {
+          return;
+        }
+
+        hits.add(item.key);
+
+        if (mode === 'replace' || !this.isSelected(item)) {
+          count++;
+        } else if (mode === 'toggle') {
+          count--;
+        }
+      });
+    }
+
+    this.preview = { mode, hits, initialCount };
+
+    if (this.counts.selected !== count) {
+      this.counts.selected = count;
+      this.enable();
+    }
+
+    this.update();
+  }
+
+  private pressed(item: Item, preview = this.preview) {
+
+    if (!preview) {
+      return this.isSelected(item);
+    }
+
+    if (preview.hits.has(item.key)) {
+      return preview.mode !== 'toggle' || !this.isSelected(item);
+    }
+
+    return preview.mode !== 'replace' && this.isSelected(item);
+  }
+
+  private finishBox(commit: boolean) {
+
+    const preview = this.preview;
+
+    this.preview = undefined;
+
+    if (!commit || !preview) {
+      this.recount();
+      this.update();
+
+      return;
+    }
+
+    this.selectionAnchor = undefined;
+
+    const added: string[] = [];
+
+    const removed: string[] = [];
+
+    for (const item of this.visible) {
+      const selected = this.pressed(item, preview);
+
+      if (selected !== this.isSelected(item)) {
+        (selected ? added : removed).push(item.key);
+      }
+    }
+
+    if (removed.length) {
+      this.select({ type: 'select', selected: false, keys: removed });
+    }
+
+    if (added.length) {
+      this.select({ type: 'select', selected: true, keys: added });
+    }
+  }
+
+  private select(action: Selection) {
+
+    if (!action.keys) {
+      this.selectionAnchor = undefined;
+    }
+
+    if (this.picks) {
+      if (!action.keys) {
+        return;
+      }
+
+      const added: string[] = [];
+
+      for (const key of action.keys) {
+        if (!action.selected) {
+          this.picks.delete(key);
+        } else if (!this.picks.has(key)) {
+          this.picks.add(key);
+          added.push(key);
+        }
+      }
+
+      if (added.length) {
+        this.download(added);
+      }
+    } else {
+      this.data.select(action);
+      this.send(action);
+    }
+
+    this.recount();
+    this.update();
+  }
+
+  private countResult(result: Result | undefined, change: number) {
+
+    if (result === 'saved' || result === 'failed') {
+      this.counts[result] += change;
+    }
+  }
+
+  private recount() {
+
+    this.autoSelect.checked = !this.picks && this.data.autoSelect;
+
+    this.counts.selected = this.counts.saved = this.counts.failed = 0;
+
+    for (const item of this.visible) {
+      this.counts.selected += Number(this.isSelected(item));
+      this.countResult(item.result, 1);
+    }
+
+    // The mounted rows represent only the part of the gallery near the viewport.
+    this.canvas.dataset.selected = String(this.counts.selected);
+    this.canvas.dataset.total = String(this.visible.length);
+
+    this.enable();
+  }
+
+  // Store the top visible image and offset. Chrome can open the panel at a
+  // temporary width before resizing it to the user's previous column count.
+  private anchor(): ScrollAnchor | undefined {
+
+    const scroll = this.viewport.scrollTop;
+
+    const row = this.rows[this.first(scroll)];
+
+    if (!row) {
+      return;
+    }
+
+    const offset = scroll - row.top;
+
+    if (row.images) {
+      const { post, key } = row.images[0];
+
+      return { post, key, offset };
+    }
+
+    return { post: row.group.id, offset };
+  }
+
+  private layout(reset = false, saved?: ScrollAnchor) {
+
+    this.cancelDrag();
+
+    const anchor = reset ? saved : this.anchor();
+
+    const key = anchor?.key;
+
+    const focus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement.dataset.key
+        : undefined;
+
+    this.rows = [];
+    this.visible = [];
+
+    let top = 0;
+    let restore = reset ? 0 : this.viewport.scrollTop;
+
+    for (const id of this.data.order) {
+      const original = this.data.groups.get(id)!;
+
+      const group = this.ignoreSmall
+        ? { ...original, images: original.images.filter((item) => !this.hidden(item)) }
+        : original;
+
+      if (!group.images.length) {
+        continue;
+      }
+
+      if (this.grouped) {
+        if (anchor?.post === id && !key) {
+          restore = top + anchor.offset;
+        }
+
+        this.rows.push({ top, group });
+        top += heading;
+      }
+
+      for (const item of group.images) {
+        let row = this.rows.at(-1);
+
+        if (!row?.images || row.images.length === this.columns) {
+          row = { top, images: [], start: this.visible.length };
+          this.rows.push(row);
+          top += this.step;
+        }
+
+        if (anchor && key === item.key) {
+          restore = row.top + Math.min(anchor.offset, this.step - 1);
+        }
+
+        row.images.push(item);
+        this.visible.push(item);
+      }
+    }
+
+    this.message.textContent =
+      this.notice ||
+      (this.data.items.size && !this.visible.length
+        ? `No images at least ${minImageSize} px wide and tall. Turn off “Ignore small images” in Settings to see all images.`
+        : '');
+
+    this.canvas.style.setProperty('--columns', String(this.columns));
+
+    this.canvas.style.setProperty('--thumb', this.size + 'px');
+
+    this.canvas.style.height = top + 'px';
+
+    this.viewport.scrollTop = restore;
+
+    this.canvas.replaceChildren();
+
+    this.mounted.clear();
+
+    this.tiles.clear();
+
+    this.recount();
+    this.render();
+
+    if (focus && !reset) {
+      Array.from(this.canvas.querySelectorAll<HTMLElement>('[data-key]'))
+        .find((el) => el.dataset.key === focus)
+        ?.focus({ preventScroll: true });
+    }
+  }
+
+  private first(top: number) {
+
+    let low = 0;
+    let high = this.rows.length;
+
+    while (low + 1 < high) {
+      const mid = (low + high) >>> 1;
+
+      if (this.rows[mid].top <= top) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+
+    return low;
+  }
+
+  private render() {
+
+    const start = this.first(this.viewport.scrollTop - 2 * this.step);
+
+    const end = this.first(this.viewport.scrollTop + this.viewport.clientHeight + 2 * this.step);
+
+    let before: HTMLElement | null = null;
+
+    for (const [index, node] of this.mounted) {
+      const outside = index < start || index > end;
+
+      if (outside && !node.contains(document.activeElement)) {
+        for (const item of this.rows[index].images ?? []) {
+          this.tiles.delete(item.key);
+        }
+
+        node.remove();
+        this.mounted.delete(index);
+      } else if (index > end) {
+        before = node;
+      }
+    }
+
+    for (let index = end; index >= start && this.rows.length; index--) {
+      let node = this.mounted.get(index);
+
+      if (!node) {
+        const row = this.rows[index];
+
+        node = document.createElement('div');
+        node.classList.add('row', row.images ? 'tiles' : 'post');
+        node.style.top = row.top + 'px';
+
+        if (row.images) {
+          for (const [column, item] of row.images.entries()) {
+            node.append(this.tile(item, row.start + column));
+          }
+        } else {
+          this.title(node, row.group);
+        }
+
+        this.updateRow(row, node);
+        this.canvas.insertBefore(node, before);
+        this.mounted.set(index, node);
+      }
+
+      before = node;
+    }
+
+    this.updateLoading();
+  }
+
+  setDownloading(active: boolean) {
+
+    if (this.downloading !== active) {
+      this.downloading = active;
+      this.loading.ariaLabel = active ? 'Downloading images' : 'Loading images';
+      this.updateLoading();
+    }
+  }
+
+  private updateLoading = () => {
+
+    const idle =
+      !this.downloading &&
+      !this.scanning &&
+      Array.from(this.canvas.querySelectorAll('img')).every((img) => img.complete);
+
+    if (this.loading.hidden !== idle) {
+      this.loading.hidden = idle;
+      this.viewport.ariaBusy = String(!idle);
+    }
+  };
+
+  private title(node: HTMLElement, group: Group) {
+
+    const label = document.createElement('label');
+
+    const title = document.createElement('span');
+
+    const input = document.createElement('input');
+
+    title.textContent = title.title = group.title;
+    title.className = 'title';
+
+    input.type = 'checkbox';
+
+    input.dataset.key = 'post:' + group.id;
+
+    input.addEventListener('change', () => {
+
+      this.select({
+        type: 'select',
+        post: group.id,
+        selected: !group.images.some((image) => this.isSelected(image)),
+      });
+    });
+
+    label.append(input, title);
+
+    node.append(label);
+  }
+
+  private tile(item: Item, index: number) {
+
+    const tile = document.createElement('button');
+
+    tile.type = 'button';
+    tile.className = 'tile';
+
+    tile.dataset.key = item.key;
+
+    tile.ariaLabel = this.grouped
+      ? this.data.groups.get(item.post)!.title + ', image ' + (item.position + 1)
+      : 'Image ' + (index + 1);
+
+    tile.addEventListener('click', (event) => this.selectTile(item, event.shiftKey));
+
+    const image = document.createElement('img');
+
+    image.alt = '';
+    image.draggable = false;
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    image.referrerPolicy = 'no-referrer';
+
+    // A lazy image may have no dimensions on the page yet. Only measure the actual file.
+    if (item.thumbnailIsFile) {
+      image.onload = () => {
+
+        item.width = image.naturalWidth;
+        item.height = image.naturalHeight;
+
+        if (this.hidden(item) && !this.filterFrame) {
+          this.filterFrame = requestAnimationFrame(() => {
+
+            this.filterFrame = 0;
+            this.layout();
+          });
+        }
+      };
+    }
+
+    const sources = this.previewSources?.(item.thumbnail);
+
+    if (sources) {
+      // Chrome accounts for display density when choosing a source for this tile.
+      image.sizes = this.size + 'px';
+      image.srcset = sources;
+    }
+
+    image.src = item.thumbnail;
+
+    tile.append(image);
+
+    if (item.result) {
+      status(tile, item);
+    }
+
+    this.tiles.set(item.key, tile);
+
+    return tile;
+  }
+
+  private update() {
+
+    for (const [index, node] of this.mounted) {
+      this.updateRow(this.rows[index], node);
+    }
+  }
+
+  private updateRow({ images, group }: Row, node: HTMLElement) {
+
+    if (images) {
+      images.forEach((item, i) => {
+
+        const tile = node.children[i];
+
+        const selected = String(this.pressed(item));
+
+        if (tile.ariaPressed !== selected) {
+          tile.ariaPressed = selected;
+        }
+      });
+
+      return;
+    }
+
+    const input = node.querySelector('input')!;
+
+    input.disabled = !!this.picks;
+
+    if (!input.disabled) {
+      const selected = group.images.reduce((sum, item) => sum + Number(this.pressed(item)), 0);
+
+      input.checked = selected === group.images.length;
+      input.indeterminate = selected > 0 && !input.checked;
+    }
+  }
+}

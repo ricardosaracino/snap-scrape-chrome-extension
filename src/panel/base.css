@@ -1,0 +1,26 @@
+@import '@fontsource-variable/open-sans/index.css';
+
+:root {
+  color-scheme: dark;
+  --primary: #e879f9;
+  --ink: #18181b;
+  --surface: #27272a;
+  --border: #3f3f46;
+  --text: #fafafa;
+  --secondary: #a1a1aa;
+  font: 16px/1.4 'Open Sans Variable',
+  sans-serif;
+  background: #000;
+  color: var(--text);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}

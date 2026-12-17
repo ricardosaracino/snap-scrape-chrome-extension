@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="author" content="Ridgeline">
+<title>Ridgeline · Photo albums</title>
+<link rel="icon" href="/mountains.svg">
+<style>
+  @font-face {
+    font-family: OpenSans;
+    src: url(/font.woff2);
+    font-weight: 300 800
+  }
+
+  * {
+    box-sizing: border-box
+  }
+
+  body {
+    --gutter: clamp(20px, 4vw, 32px);
+    margin: 0;
+    background: #121416;
+    color: #fff;
+    font: 16px OpenSans, sans-serif;
+  }
+
+  button {
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    padding: 0;
+    cursor: pointer
+  }
+
+  header, nav, button {
+    display: flex;
+    align-items: center;
+    gap: 10px
+  }
+
+  header {
+    height: 72px;
+    padding: 0 var(--gutter);
+    font-size: 22px;
+    letter-spacing: -.8px
+  }
+
+  header::before {
+    content: "";
+    width: 36px;
+    height: 36px;
+    background: url(/mountains.svg) center / contain no-repeat
+  }
+
+  header button {
+    margin-left: auto;
+    color: #e5e5e7;
+    font-size: 14px;
+    font-weight: 600;
+    gap: 8px
+  }
+
+  svg {
+    width: 20px;
+    height: 20px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round
+  }
+
+  article {
+    height: calc(100vh - 72px);
+    display: grid;
+    grid-template-rows: 1fr auto
+  }
+
+  .caption {
+    padding: 32px var(--gutter);
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: end;
+    row-gap: 6px;
+    background: linear-gradient(transparent 52%, #030611c9), var(--photo) center 30% / cover;
+  }
+
+  h2 {
+    font: 48px/1.1 Georgia, serif;
+    letter-spacing: -1.5px;
+    margin: 0
+  }
+
+  nav {
+    grid-area: 2 / 2;
+    align-self: center
+  }
+
+  nav button {
+    border: 1px solid #fffa;
+    background: #18182155;
+    border-radius: 50%;
+    padding: 9px
+  }
+
+  nav button:hover {
+    background: #18182199
+  }
+
+  output {
+    grid-column: 1 / -1;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    font-variant-numeric: tabular-nums
+  }
+
+  .strip {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+    margin: var(--gutter);
+  }
+
+  img {
+    display: block;
+    width: 100%;
+    border-radius: 6px;
+    cursor: pointer
+  }
+
+  body:not(.index) img.current {
+    outline: 2px solid #ffc493;
+    outline-offset: 3px
+  }
+
+  body:not(.index) article:not(.active), body:not(.index) img:not(.visible), .index nav,
+  .index output, .index .strip {
+    display: none
+  }
+
+  .index article {
+    height: calc((100vh - 72px) / 2 - var(--gutter));
+    margin: 0 var(--gutter) var(--gutter);
+    cursor: pointer;
+  }
+
+  .index .caption {
+    padding: 24px;
+    background: linear-gradient(transparent 32%, #030611d9), var(--cover) center / cover;
+    border-radius: 12px;
+  }
+
+  .index .caption::before {
+    content: attr(data-count) " photos";
+    grid-column: 1 / -1;
+    font-weight: 600
+  }
+
+  .index .caption::after {
+    content: "→";
+    font: 34px Georgia, serif
+  }
+
+  .index h2 {
+    font-size: 38px;
+    letter-spacing: -1px
+  }
+
+  .index #alpine .caption {
+    background-position: center 20%
+  }
+
+  .index #coast .caption {
+    background-position: center 82%
+  }
+</style>
+<header>
+  <strong>Ridgeline</strong>
+  <button id="albums">
+    <svg viewBox="0 0 24 24">
+      <path stroke-linejoin="round" d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>
+    </svg>
+    <span>All albums</span>
+  </button>
+</header>
+<article id="alpine" style="--cover: url(/1501785888041-af3ef285b470.jpg)">
+  <div class="caption"><h2>Alpine Light</h2></div>
+  <div class="strip">
+    <img src="/1493246507139-91e8fad9978e.jpg" alt="Pink light on the peaks above a lake">
+    <img src="/1519681393784-d120267933ba.jpg" alt="Starry sky above a summit">
+    <img src="/1501785888041-af3ef285b470.jpg" alt="Rowboats on turquoise water">
+    <img src="/1508739773434-c26b3d09e071.jpg" alt="Sunlit ridge">
+    <img src="/1506744038136-46273834b3fb.jpg" alt="Valley at dusk">
+    <img src="/1511497584788-876760111969.jpg" alt="Sunrise in the pines">
+    <img src="/1532274402911-5a369e4c4bb5.jpg" alt="Lakeside flowers">
+    <img src="/1470770903676-69b98201ea1c.jpg" alt="Boats by the dock">
+    <img src="/1500534623283-312aade485b7.jpg" alt="Sunset over the hills">
+    <img src="/1483728642387-6c3bdd6c93e5.jpg" alt="Snowy summit under the moon">
+  </div>
+</article>
+<article id="coast" style="--cover: url(/1475924156734-496f6cac6ec1.jpg)">
+  <div class="caption"><h2>Pacific Tides</h2></div>
+  <div class="strip">
+    <img src="/1505142468610-359e7d316be0.jpg" alt="Breaking waves from above">
+    <img src="/1475924156734-496f6cac6ec1.jpg" alt="Sunset on the coast">
+    <img src="/1510414842594-a61c69b5ae57.jpg" alt="Waterfall in a rocky cove">
+    <img src="/1518837695005-2083093ee35b.jpg" alt="Ocean swell">
+    <img src="/1507525428034-b723cf961d3e.jpg" alt="Sandy beach at dawn">
+  </div>
+</article>
+<template>
+  <nav>
+    <button aria-label="Previous">
+      <svg viewBox="0 0 24 24">
+        <path d="m15 5-7 7 7 7"/>
+      </svg>
+    </button>
+    <button aria-label="Next">
+      <svg viewBox="0 0 24 24">
+        <path d="m9 5 7 7-7 7"/>
+      </svg>
+    </button>
+  </nav>
+</template>
+<script>
+  const albums = document.querySelector('#albums');
+
+  function overview(show) {
+    document.body.classList.toggle('index', show);
+    albums.querySelector('span').textContent = show ? 'View photo' : 'All albums';
+  }
+
+  albums.onclick = () => overview(!document.body.classList.contains('index'));
+  for (const album of document.querySelectorAll('article')) {
+    const photos = [...album.querySelectorAll('img')];
+    const caption = album.querySelector('.caption');
+    caption.dataset.count = photos.length;
+    caption.onclick = () => {
+      if (document.body.classList.contains('index')) photos[0].click();
+    };
+    const counter = document.createElement('output');
+    caption.querySelector('h2').before(counter);
+    caption.append(document.querySelector('template').content.cloneNode(true));
+    const [previous, next] = caption.querySelectorAll('button');
+    const digits = n => String(n).padStart(2, '0');
+    photos.forEach((photo, i) => {
+      photo.onclick = () => {
+        document.querySelector('.active')?.classList.remove('active');
+        album.classList.add('active');
+        album.style.setProperty('--photo', 'url(' + photo.src + ')');
+        counter.textContent = digits(i + 1) + ' / ' + digits(photos.length);
+        for (const [j, other] of photos.entries()) {
+          other.classList.toggle('current', i === j);
+          other.classList.toggle('visible', Math.floor(i / 5) === Math.floor(j / 5));
+        }
+        previous.onclick = () => photos.at(i - 1).click();
+        next.onclick = () => photos[(i + 1) % photos.length].click();
+        overview(false);
+      };
+    });
+  }
+  document.querySelector('img').click();
+</script>
+</html>

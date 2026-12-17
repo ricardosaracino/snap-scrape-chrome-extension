@@ -1,0 +1,44 @@
+{
+  "extends": [
+    "stylelint-config-recommended-scss"
+  ],
+  "ignoreFiles": [
+    ".angular/**",
+    "coverage/**",
+    "dist/**",
+    "node_modules/**",
+    "out-tsc/**",
+    "tmp/**"
+  ],
+  "rules": {
+    "nesting-selector-no-missing-scoping-root": [
+      true,
+      {
+        "ignoreAtRules": [
+          "custom-variant",
+          "mixin",
+          "utility"
+        ]
+      }
+    ],
+    "no-empty-source": null,
+    "scss/at-rule-no-unknown": [
+      true,
+      {
+        "ignoreAtRules": [
+          "apply",
+          "config",
+          "custom-variant",
+          "plugin",
+          "reference",
+          "slot",
+          "source",
+          "tailwind",
+          "theme",
+          "utility",
+          "variant"
+        ]
+      }
+    ]
+  }
+}
