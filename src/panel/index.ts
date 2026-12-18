@@ -33,6 +33,8 @@ const progress = document.querySelector('progress')!;
 
 const refresh = button('refresh');
 
+const fullscreen = button('fullscreen');
+
 const selectAll = button('all');
 
 const deselectAll = button('none');
@@ -380,6 +382,16 @@ if (tabId !== undefined) {
 selectAll.onclick = () => grid.selectAll(true);
 
 deselectAll.onclick = () => grid.selectAll(false);
+
+fullscreen.onclick = () => {
+
+  const active = fullscreen.ariaPressed !== 'true';
+
+  fullscreen.ariaPressed = String(active);
+  fullscreen.title = active
+    ? 'Exit full screen (show header and footer)'
+    : 'Full screen (hide header and footer)';
+};
 
 refresh.onclick = () => void attach();
 

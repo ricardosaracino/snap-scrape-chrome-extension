@@ -438,6 +438,29 @@ describe('X and Twitter', () => {
   const anchor = (status: number, i: number) =>
     `<a href="/author/status/${status}/photo/${i}"><div data-testid="tweetPhoto"><img alt="Sunrise ${i}" src="https://pbs.twimg.com/media/${status}-${i}?format=jpg&amp;name=small"></div></a>`;
 
+  it('only offers feed scrolling on X timelines, searches, profiles and Media grids', () => {
+    for (const url of ['https://x.com/home', 'https://twitter.com/search?q=photos',
+      'https://www.twitter.com/author', 'https://www.x.com/author/media']) {
+      expect(site(url).scrollFeed, url).toBeTypeOf('function');
+    }
+    for (const url of [patreon, 'https://example.test/', 'https://x.com/i/flow/login',
+      'https://x.com/author/status/42', 'https://x.com/author/status/42/photo/1']) {
+      expect(site(url).scrollFeed, url).toBeUndefined();
+    }
+  });
+
+  it('leaves the feed behind an X dialog in place', () => {
+    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {
+    });
+    const feed = site('https://x.com/home');
+    fixture('<div role="dialog"></div>');
+    feed.scrollFeed!();
+    expect(scroll).not.toHaveBeenCalled();
+    document.querySelector('[role="dialog"]')!.remove();
+    feed.scrollFeed!();
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: window.innerHeight * 0.8, behavior: 'instant' });
+  });
+
   it('offers the page thumbnail and only larger X previews, keeping the photo format', () => {
     const photo = 'https://pbs.twimg.com/media/a-b_C?format=png&name=';
     const sources = ['240x240 240w', 'small 680w', 'medium 1200w', 'large 2048w'].map((size) => photo + size);

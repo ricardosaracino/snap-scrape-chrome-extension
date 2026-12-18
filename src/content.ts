@@ -70,7 +70,13 @@ function install() {
       return reason;
     }
 
-    return gallery.items.size ? '' : 'No accessible images yet. Scroll the page or refresh.';
+    if (gallery.items.size) {
+      return '';
+    }
+
+    return adapter.scrollFeed
+      ? 'No accessible images yet. Scroll down here to load more posts or refresh.'
+      : 'No accessible images yet. Scroll the page or refresh.';
   }
 
   function publish(update: FeedUpdate) {
@@ -99,6 +105,7 @@ function install() {
         reset,
         order: gallery.order,
         autoSelect: gallery.autoSelect,
+        canScrollFeed: !!adapter.scrollFeed,
         anchor: reset ? session.anchor : undefined,
         message: message(),
       });
@@ -503,6 +510,8 @@ function install() {
         gallery.select(action);
       } else if (action.type === 'scroll') {
         session.anchor = action.anchor;
+      } else if (action.type === 'scrollFeed' && !document.hidden && !blocked()) {
+        adapter.scrollFeed?.();
       }
     });
 

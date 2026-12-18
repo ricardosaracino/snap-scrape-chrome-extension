@@ -8,7 +8,7 @@ Snap Scrape helps you find and save images from a tab you choose. Clicking its t
 
 Snap Scrape reads the page address, headings, author names or handles, post identifiers, image links and image dimensions to group previews, find available images and name downloads. On supported sites it also checks image details the page has already loaded, including photos grouped in a single post. This can include content visible only when you are signed in.
 
-As you scroll the source page, Snap Scrape updates the gallery. Refresh scans the current page again. On supported sites, an open panel can reconnect when you navigate in the same tab.
+As you scroll the source page, Snap Scrape updates the gallery. On X and Twitter, scrolling down near the end of the gallery also scrolls the feed, which can cause the site to load more posts. Refresh scans the current page again. On supported sites, an open panel can reconnect when you navigate in the same tab.
 
 Snap Scrape checks Chrome’s download events and records to name files, track progress and recover interrupted work. It matches transfers to its own queues and does not build a history of other downloads.
 

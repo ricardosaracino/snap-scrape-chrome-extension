@@ -31,6 +31,16 @@ const dialogs = '[role="dialog"],[data-testid="swipe-to-dismiss"]';
 // X keeps the media grid in the same document when the user opens a photo.
 const viewed = new Map<string, Media[]>();
 
+function scrollFeed() {
+
+  if (document.querySelector(dialogs)) {
+    return;
+  }
+
+  // Keep some overlap so X can mount the next posts before recycling the current ones.
+  window.scrollBy({ top: window.innerHeight * 0.8, behavior: 'instant' });
+}
+
 function visualOrder(a: Element, b: Element) {
 
   const left = a.getBoundingClientRect();
@@ -298,6 +308,7 @@ export const twitter: Site = {
     return {
       context: source,
       supported: timeline || profile || !!focus,
+      scrollFeed: (timeline || profile) && parts[1] !== 'status' ? scrollFeed : undefined,
       notice: () =>
         /^\/(i\/flow\/login|login)\b/.test(url.pathname) ||
         document.querySelector(

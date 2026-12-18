@@ -25,7 +25,9 @@ Each tab gets its own gallery, selection and download queue, even when two tabs 
 
 **New tabs start with Batch Mode off.** Clicking an unselected thumbnail starts a download immediately. During a drag, the count at the top left previews the selection. Release the mouse to download the newly selected images or press **Escape** to cancel the drag.
 
-Scroll the **source page** to discover more images. Scroll the **side panel** to browse what Snap Scrape has found. The controls at the top right of the grid stay in place as you scroll.
+Scroll the **side panel** to browse images. On X and Twitter timelines, profiles, Media grids and searches, scrolling down near the last two rows also advances the feed to find more photos. If the gallery fits in the panel, scroll down over it or focus it and press **Page Down**. Scrolling back up only moves the gallery.
+
+On other pages, scroll the **source page** to discover more images. The controls at the top right of the grid stay in place as you scroll.
 
 | Gesture                          | Result                                                                                                                                 |
 |----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
@@ -38,6 +40,7 @@ Scroll the **source page** to discover more images. Scroll the **side panel** to
 | **Ctrl + 0** in the side panel   | Reset thumbnails to 100% (128 px).                                                                                                     |
 | **Shift + scroll** over the grid | Scroll up to move left or down to move right when a thumbnail is wider than the panel.                                                 |
 | **−** or **+**                   | Resize thumbnails in 32 px steps, from 64 px up to the panel width. Narrowing the panel keeps your zoom level.                         |
+| **Full screen** (next to **+**)  | Hide the panel header and footer. Click the inward-facing corners to bring them back.                                                  |
 | **Refresh** (circular arrow)     | Rescan the same feed while keeping the selection and scroll position.                                                                  |
 
 ## Batch Mode

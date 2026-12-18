@@ -97,7 +97,10 @@ export interface ScrollAnchor {
 }
 
 export type GalleryAction =
-  Selection | { type: 'autoSelect'; enabled: boolean } | { type: 'scroll'; anchor: ScrollAnchor };
+  | Selection
+  | { type: 'autoSelect'; enabled: boolean }
+  | { type: 'scroll'; anchor: ScrollAnchor }
+  | { type: 'scrollFeed' };
 
 export type ResultUpdate = {
   type: 'result';
@@ -114,6 +117,7 @@ export type FeedUpdate =
   groups: Group[];
   order: string[];
   autoSelect: boolean;
+  canScrollFeed: boolean;
   anchor?: ScrollAnchor;
   message: string;
   reset: boolean;

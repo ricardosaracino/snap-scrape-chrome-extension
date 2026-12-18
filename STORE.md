@@ -34,9 +34,11 @@ Open Snap Scrape from the Chrome toolbar to see images from the current tab in a
 
 Prefer to review first? Turn on Batch Mode. Pick individual photos or use Select All and Deselect All. On X and Twitter, photos fill one continuous grid. On pages with post headings, click a heading to select the whole post. Check the selected count, then click Download. Images discovered later wait for the next batch.
 
-Scroll the source page to find more images. Refresh rescans the page while keeping your place. Each tab has its own gallery and selection.
+Scroll down near the end of the gallery to load more photos from an X or Twitter feed. On other pages, scroll the source page to find more images. Refresh rescans the page while keeping your place. Each tab has its own gallery and selection.
 
 Resize thumbnails with the minus and plus buttons, or hold Ctrl and scroll over the gallery. Scroll up to zoom in or down to zoom out. Press Ctrl + 0 in the panel to reset to 100%. If a thumbnail is wider than the panel, hold Shift and scroll to move left or right.
+
+Click Full screen beside the plus button to hide the panel header and footer. Click it again to bring them back.
 
 Open Settings to start from the bottom, skip images under 300 pixels wide or tall, or create a folder for each author. In Batch Mode you can also select new images automatically and download one file at a time. Green checks mark saved files, orange triangles mark skips, and red crosses mark failures. Retry downloads only the failed images.
 

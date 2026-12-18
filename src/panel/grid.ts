@@ -103,6 +103,12 @@ export class Grid {
 
   private scanning = true;
 
+  private canScrollFeed = false;
+
+  private nextFeedScroll = 0;
+
+  private lastScrollTop = 0;
+
   private downloading = false;
 
   private rows: Row[] = [];
@@ -173,9 +179,17 @@ export class Grid {
       (commit) => this.finishBox(commit),
     );
 
-    this.bindZoomControls();
+    this.bindScrollControls();
 
     this.viewport.addEventListener('scroll', () => {
+
+      const top = this.viewport.scrollTop;
+
+      if (top > this.lastScrollTop) {
+        this.scrollFeed(2 * this.step);
+      }
+
+      this.lastScrollTop = top;
 
       const anchor = this.anchor();
 
@@ -200,7 +214,24 @@ export class Grid {
     return this.size + gap;
   }
 
-  private bindZoomControls() {
+  private scrollFeed(margin = 1) {
+
+    const now = performance.now();
+
+    if (!this.canScrollFeed || this.scanning || this.preview || now < this.nextFeedScroll) {
+      return;
+    }
+
+    const { scrollTop, scrollHeight, clientHeight } = this.viewport;
+
+    if (clientHeight && scrollHeight - clientHeight - scrollTop <= margin) {
+      // Give the page time to render and the scanner time to collect each screen of posts.
+      this.nextFeedScroll = now + 350;
+      this.send({ type: 'scrollFeed' });
+    }
+  }
+
+  private bindScrollControls() {
 
     this.smaller.onclick = () => this.resize(Math.floor((this.size - 1) / sizeStep) * sizeStep);
 
@@ -208,6 +239,9 @@ export class Grid {
 
     const ctrlOnly = (event: KeyboardEvent | WheelEvent) =>
       event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey;
+
+    const plain = (event: KeyboardEvent | WheelEvent) =>
+      !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey;
 
     let previous: HTMLButtonElement | undefined;
     let lastWheel = 0;
@@ -223,11 +257,27 @@ export class Grid {
       }
     });
 
+    // At the bottom (including a gallery too short to scroll), only the input event fires.
+    this.viewport.addEventListener('keydown', (event) => {
+
+      if (
+        plain(event) &&
+        (['ArrowDown', 'PageDown', 'End'].includes(event.key) ||
+          (event.key === ' ' && event.target === this.viewport))
+      ) {
+        this.scrollFeed();
+      }
+    });
+
     this.viewport.addEventListener(
       'wheel',
       (event) => {
 
         const delta = event.deltaY;
+
+        if (plain(event) && !event.buttons && delta > Math.abs(event.deltaX)) {
+          this.scrollFeed();
+        }
 
         if (!ctrlOnly(event) || event.buttons || !delta) {
           previous = undefined;
@@ -358,6 +408,7 @@ export class Grid {
     this.picks?.clear();
 
     this.scanning = scanning;
+    this.canScrollFeed = false;
     this.data = new Gallery();
 
     this.autoSelect.disabled = true;
@@ -377,12 +428,14 @@ export class Grid {
     }
 
     if (newFeed) {
+      this.nextFeedScroll = 0;
       this.grouped = !xHosts.includes(new URL(update.source.url).hostname);
       this.previewSources = update.source.adapter === 'x' ? xPreviewSources : undefined;
       this.selectionAnchor = undefined;
       this.picks?.clear();
     }
 
+    this.canScrollFeed = update.canScrollFeed;
     this.notice = update.message;
 
     this.autoSelect.disabled = !!this.picks;
@@ -730,6 +783,9 @@ export class Grid {
     this.canvas.style.height = top + 'px';
 
     this.viewport.scrollTop = restore;
+
+    // Restoring an anchor after a resize, refresh or feed update isn't a scroll request.
+    this.lastScrollTop = this.viewport.scrollTop;
 
     this.canvas.replaceChildren();
 

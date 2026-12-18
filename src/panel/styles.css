@@ -182,6 +182,12 @@ svg {
   display: flex;
 }
 
+body:has(#fullscreen[aria-pressed='true']) :is(header, footer),
+#fullscreen[aria-pressed='true'] .expand,
+#fullscreen[aria-pressed='false'] .restore {
+  display: none;
+}
+
 #options {
   anchor-name: --options;
   margin-right: 5px;
@@ -750,16 +756,6 @@ progress::-webkit-progress-value {
   #summary {
     font-size: 13px;
   }
-}
-
-@media (max-width: 335px) {
-  #options {
-    margin-right: 0;
-  }
-
-  .advanced-mode {
-    gap: 4px;
-  }
 
   .gallery-controls {
     padding-right: 8px;
@@ -776,6 +772,16 @@ progress::-webkit-progress-value {
   .gallery-controls button {
     padding-inline: 3px;
   }
+}
+
+@media (max-width: 335px) {
+  #options {
+    margin-right: 0;
+  }
+
+  .advanced-mode {
+    gap: 4px;
+  }
 
   .post label {
     font-size: 16px;
@@ -784,5 +790,17 @@ progress::-webkit-progress-value {
   footer {
     gap: 4px;
     padding-inline: 8px;
+  }
+}
+
+@media (max-width: 310px) {
+  /* Leave the first post's checkbox clear of the gallery controls. */
+  .actions {
+    gap: 0;
+    padding-inline: 4px;
+  }
+
+  .gallery-controls button {
+    padding-inline: 2px;
   }
 }

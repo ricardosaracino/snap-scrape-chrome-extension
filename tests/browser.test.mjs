@@ -105,16 +105,19 @@ async function checkThumbnailSize(panel) {
   assert.equal(await columns(), initial);
 }
 
-async function checkScrollShortcuts(panel) {
-  const wheel = async (modifiers, deltaY) => panel.send('Input.dispatchMouseEvent', {
+async function wheel(panel, deltaY, modifiers = 0) {
+  await panel.send('Input.dispatchMouseEvent', {
     type: 'mouseWheel', ...await center(panel, '#viewport'), deltaX: 0, deltaY, modifiers,
   });
+}
+
+async function checkScrollShortcuts(panel) {
   const size = () => panel.inspect('document.querySelector(".tile").offsetWidth');
   const left = () => panel.inspect('document.querySelector("#viewport").scrollLeft');
 
-  await wheel(ctrl, -100);
+  await wheel(panel, -100, ctrl);
   await until(async () => await size() === 160, 'Ctrl + scroll up enlarges thumbnails');
-  await wheel(ctrl, 100);
+  await wheel(panel, 100, ctrl);
   await until(async () => await size() === 128, 'Ctrl + scroll down shrinks thumbnails');
 
   // Narrow the panel around an enlarged image so Chrome has room to scroll horizontally.
@@ -124,10 +127,10 @@ async function checkScrollShortcuts(panel) {
   }
   await panel.size(318);
   const refresh = await center(panel, '#refresh');
-  await wheel(shift, 100);
+  await wheel(panel, 100, shift);
   await until(async () => await left() > 0, 'Shift + scroll down moves right');
   assert.deepEqual(await center(panel, '#refresh'), refresh);
-  await wheel(shift, -100);
+  await wheel(panel, -100, shift);
   await until(async () => await left() === 0, 'Shift + scroll up moves left');
   assert.equal(await size(), 352);
   assert.equal(await panel.inspect('document.querySelector("#viewport").scrollTop'), 0);
@@ -139,6 +142,69 @@ async function checkScrollShortcuts(panel) {
   }
   assert.equal(await size(), 128, 'Ctrl + 0 restores 100%');
   await panel.size(width);
+}
+
+async function checkFeedScroll(panel, page) {
+  await panel.size(600);
+  const timeline = 'https://twitter.com/home';
+  await page.route(timeline, (route) => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><main style="min-height:500vh"></main>',
+  }));
+  await page.goto(timeline);
+  const viewport = 'document.querySelector("#viewport")';
+  const sourceTop = () => page.evaluate(() => document.scrollingElement.scrollTop);
+  await until(() => panel.inspect('document.querySelector("#message").textContent.includes("Scroll down here")'),
+    'an empty timeline with a scrolling hint');
+  await page.evaluate(() => {
+    const append = (start, length) => {
+      const photos = Array.from({ length }, (_, i) =>
+        `<article><a href="/author/status/${start + i}/photo/1">
+          <img src="https://pbs.twimg.com/media/extra${start + i}?format=jpg&amp;name=240x240">
+        </a></article>`);
+      document.querySelector('main').insertAdjacentHTML('beforeend', photos.join(''));
+    };
+    document.addEventListener('scroll', () => {
+      append(600, 1);
+      document.addEventListener('scroll', () => append(601, 32), { once: true });
+    }, { once: true });
+  });
+
+  await panel.inspect(`${viewport}.focus()`);
+  for (const type of ['keyDown', 'keyUp']) {
+    await panel.send('Input.dispatchKeyEvent', {
+      type, code: 'PageDown', key: 'PageDown', windowsVirtualKeyCode: 34,
+    });
+  }
+  await panel.count(0, 1);
+  const first = await sourceTop();
+  assert.ok(first > 0 && first < page.viewportSize().height, 'Page Down advances an empty timeline with overlap');
+  await delay(400);
+  assert.ok(await panel.inspect(`${viewport}.scrollHeight === ${viewport}.clientHeight`));
+  await wheel(panel, -100);
+  await wheel(panel, 100, shift);
+  await wheel(panel, 100, ctrl);
+  await wheel(panel, -100, ctrl);
+  await until(() => panel.inspect('document.querySelector(".tile").offsetWidth === 128'), 'zoom reset');
+  assert.equal(await sourceTop(), first, 'upward scrolling, panning and zooming leave X alone');
+
+  await wheel(panel, 100);
+  await panel.count(0, 33);
+  const second = await sourceTop();
+  assert.ok(second > first, 'the wheel advances X when the gallery fits');
+  await delay(400);
+  assert.equal(await sourceTop(), second, 'new photos do not trigger more scrolling');
+  await wheel(panel, 100);
+  await until(() => panel.inspect(`${viewport}.scrollTop >= 99`), 'scrolling within the loaded photos');
+  assert.equal(await sourceTop(), second);
+
+  await panel.inspect(`${viewport}.scrollTop = ${viewport}.scrollHeight - ${viewport}.clientHeight - 80`);
+  await until(async () => await sourceTop() > second, 'approaching the last row advances X');
+  const third = await sourceTop();
+  await delay(400);
+  await wheel(panel, -50);
+  await until(() => panel.inspect(`${viewport}.scrollHeight - ${viewport}.clientHeight - ${viewport}.scrollTop >= 129`), 'scrolling back up');
+  assert.equal(await sourceTop(), third, 'browsing back through photos keeps X in place');
 }
 
 function posts(from, end) {
@@ -298,8 +364,8 @@ test(
       '[...document.querySelectorAll("#options-menu input")].map(control => control.checked)',
     );
     assert.equal(
-      await panel.inspect('document.querySelectorAll("header #advanced-mode, .actions :is(#smaller,#larger,#refresh)").length'),
-      4,
+      await panel.inspect('document.querySelectorAll("header #advanced-mode, .actions :is(#smaller,#larger,#fullscreen,#refresh)").length'),
+      5,
     );
     assert.equal(await panel.summary(), '0 selected · 0 saved · 0 failed');
     assert.equal(await panel.inspect(`document.querySelectorAll('a[href="privacy.html"]').length`), 1);
@@ -344,8 +410,12 @@ test(
       const pill = document.querySelector('.actions');
       const box = pill.getBoundingClientRect();
       const style = getComputedStyle(pill);
-      const ids = ['smaller', 'larger', 'refresh'];
-      if (document.querySelector('#advanced-mode').checked) ids.unshift('all', 'none');
+      const ids = ['smaller', 'larger', 'fullscreen', 'refresh'];
+      if (document.querySelector('#advanced-mode').checked) {
+        ids.unshift('all', 'none');
+        const checkbox = document.querySelector('.post input');
+        if (checkbox && checkbox.getBoundingClientRect().right > box.left) return false;
+      }
       const controls = ids.map(id => pill.querySelector('#' + id).getBoundingClientRect());
       return style.backgroundColor === 'rgba(0, 0, 0, 0.8)' && style.opacity === '1' &&
         style.borderWidth === '0px' && parseFloat(style.borderRadius) >= box.height / 2 &&
@@ -548,6 +618,34 @@ test(
     );
     assert.equal(await panel.inspect('document.querySelector(".tiles").children.length'), 2);
     await panel.inspect('document.querySelector("main").scrollTop=400');
+    for (const active of [true, false]) {
+      const point = await center(panel, '#fullscreen');
+      await mouse(panel, 'mousePressed', point);
+      await mouse(panel, 'mouseReleased', point);
+      assert.deepEqual(await panel.inspect(`(() => {
+        const button = document.querySelector('#fullscreen');
+        const grid = document.querySelector('#viewport');
+        return {
+          pressed: button.ariaPressed, title: button.title,
+          expand: button.querySelector('.expand').checkVisibility(),
+          restore: button.querySelector('.restore').checkVisibility(),
+          header: document.querySelector('header').checkVisibility(),
+          footer: document.querySelector('footer').checkVisibility(),
+          fullHeight: grid.getBoundingClientRect().height === innerHeight,
+          scrollTop: grid.scrollTop,
+        };
+      })()`), {
+        pressed: String(active),
+        title: active ? 'Exit full screen (show header and footer)' : 'Full screen (hide header and footer)',
+        expand: !active, restore: active, header: !active, footer: !active,
+        fullHeight: active, scrollTop: 400,
+      });
+      assert.ok(await galleryControlsFit());
+      assert.ok(await downloadOverGrid(panel));
+      await panel.count(49, 50);
+    }
+    assert.ok(await headerFits() && await footerFits(panel));
+    t.diagnostic('Full screen hid and restored the header and footer while keeping the selection and scroll position.');
     await page.evaluate(() => {
       const post = document.querySelector('article');
       const clone = document.importNode(post, true);
@@ -1341,6 +1439,10 @@ test(
       });
     });
     await panel.send('Fetch.enable', { patterns: [{ urlPattern: 'https://pbs.twimg.com/*' }] });
+    await checkFeedScroll(panel, page);
+    await panel.size(320);
+    t.diagnostic('Panel scrolling loaded photos on empty, short and scrollable Twitter feeds.');
+    previews.length = 0;
     await page.route(grid, (route) =>
       route.fulfill({
         contentType: 'text/html',

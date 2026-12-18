@@ -19,6 +19,8 @@ export interface Adapter {
 
   notice?(): string | undefined;
 
+  scrollFeed?(): void;
+
   region?(element: Element): Element;
 
   compare?(a: Element, b: Element): number;
