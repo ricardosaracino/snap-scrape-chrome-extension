@@ -88,7 +88,7 @@ No Snap Scrape account, payment or credentials are needed. Use a normal web page
 2. Widen the panel. Hold **Ctrl** and scroll over the grid, down to zoom out and up to zoom in. Once a thumbnail fills the width, narrow the panel and use **Shift + scroll** to move left or right. Press **Ctrl + 0** in the panel to reset to 100%. Click **Refresh** to rescan the page.
 3. Turn on **Batch Mode**. Select two more images. The count at the top left changes, and the files wait for you to click **Download**.
 4. Open **Settings** with the three dots at the top right. Enable **Sequential download** and **Folder per handle**, then close Settings. Click **Download** at the lower right. Check the green marks, folder and filenames in Chrome’s downloads.
-5. Close and reopen the panel in the same tab. The batch selection should still be there. Click **Private by design** at the bottom left to open the offline privacy policy.
+5. Close and reopen the panel in the same tab. The batch selection should still be there. Click **Private by design** at the bottom right to open the offline privacy policy.
 6. Restart Chrome and open Snap Scrape again. Batch Mode and all five settings should be off.
 
 ## Before submitting

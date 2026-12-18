@@ -429,9 +429,9 @@ test(
       const footer = document.querySelector('footer');
       const privacy = footer.querySelector('#privacy');
       const retry = footer.querySelector('#retry');
-      const controls = [privacy];
+      const controls = [footer.querySelector('#version')];
       if (!retry.hidden) controls.push(retry);
-      controls.push(footer.querySelector('#version'));
+      controls.push(privacy);
       const boxes = controls.map(el => el.getBoundingClientRect());
       const middle = boxes[0].top + boxes[0].height / 2;
       const padding = parseFloat(getComputedStyle(footer).paddingLeft);
@@ -458,7 +458,7 @@ test(
         box.top > grid.bottom - grid.height / 2 && grid.bottom - box.bottom === 10;
     })()`);
     assert.ok(await headerFits(), 'Settings and Close share a row with the title');
-    assert.ok(await footerFits(panel), 'privacy and version sit at opposite ends of the on-demand footer');
+    assert.ok(await footerFits(panel), 'the footer shows the version on the left and privacy on the right');
     assert.ok(await galleryControlsFit(), 'Thumbnail size and Refresh sit over the top right of the gallery');
     await until(
       () => panel.inspect('document.querySelector(".tiles").children.length===6'),

@@ -116,7 +116,7 @@ Snap Scrape uses Chrome’s in-memory session storage for settings, active queue
 
 Restarting Chrome or disabling, reloading or updating the extension clears its session storage. Downloaded files and Chrome’s own download history and cache can remain.
 
-The extension version appears at the bottom right of the panel. For diagnostics, open `chrome://extensions`, click **service worker** on the Snap Scrape card and check **Console** for `[Snap Scrape]` messages. They include candidate counts, dimensions and reasons for skips or failures. Snap Scrape omits image URLs and download IDs from these messages.
+The extension version appears at the bottom left of the panel. For diagnostics, open `chrome://extensions`, click **service worker** on the Snap Scrape card and check **Console** for `[Snap Scrape]` messages. They include candidate counts, dimensions and reasons for skips or failures. Snap Scrape omits image URLs and download IDs from these messages.
 
 ## Development
 
@@ -157,7 +157,7 @@ The [store submission guide](STORE.md) includes the description, artwork, permis
 
 Snap Scrape builds the gallery on your device. It has no backend, advertising or analytics. Chrome contacts image hosts directly to load previews and check image sizes, even before you save a file.
 
-Read the [Snap Scrape privacy policy](PRIVACY.md) for details on [local storage](PRIVACY.md#what-stays-on-your-device) and [Limited Use](PRIVACY.md#limited-use). To read it offline, click **Private by design** at the bottom left of the panel.
+Read the [Snap Scrape privacy policy](PRIVACY.md) for details on [local storage](PRIVACY.md#what-stays-on-your-device) and [Limited Use](PRIVACY.md#limited-use). To read it offline, click **Private by design** at the bottom right of the panel.
 
 ## License
 
