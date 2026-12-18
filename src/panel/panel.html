@@ -20,6 +20,16 @@
     <path stroke="#18181b" stroke-width="2.5" d="M12 9v4m0 4v.05"/>
   </symbol>
 </svg>
+<template id="photo-template">
+  <div class="photo">
+    <button class="open-photo" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M14 3h7v7m0-7L10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>
+        <use href="#failed"/>
+      </svg>
+    </button>
+  </div>
+</template>
 <header>
   <div class="heading">
     <h1>Snap Scrape</h1>
@@ -72,6 +82,14 @@
         </button>
       </div>
       <span class="divider" aria-hidden="true"></span>
+      <button id="scroll-sync" class="icon" type="button" aria-label="Scroll sync" aria-pressed="false"
+              title="Enable scroll sync" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="sync-on"
+                d="M6.5 3v18M3 6.5 6.5 3 10 6.5M3 17.5 6.5 21l3.5-3.5M17.5 3v18M14 6.5 17.5 3 21 6.5M14 17.5l3.5 3.5 3.5-3.5"/>
+          <path class="sync-off" d="M6.5 10v11M3 17.5 6.5 21l3.5-3.5M17.5 3v11M14 6.5 17.5 3 21 6.5M3 3l18 18"/>
+        </svg>
+      </button>
       <button id="fullscreen" class="icon" type="button" aria-label="Full screen" aria-pressed="false"
               title="Full screen (hide header and footer)">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -138,7 +156,7 @@
   </label>
   <label>
     <span>Ignore small images<small id="size-description"></small></span>
-    <input id="ignore-small" class="switch" type="checkbox" role="switch"/>
+    <input id="ignore-small" class="switch" type="checkbox" role="switch" checked/>
   </label>
   <label>
     <span>Folder per handle<small>Save each author’s images in a folder named after their handle.</small></span>
@@ -158,12 +176,22 @@
   <p id="statistics" role="status"></p>
   <button id="cancel" type="button" autofocus>Cancel</button>
 </dialog>
-<dialog id="confirm-on-demand" aria-labelledby="on-demand-title" aria-describedby="on-demand-message">
+<dialog class="confirmation" id="confirm-on-demand" aria-labelledby="on-demand-title"
+        aria-describedby="on-demand-message">
   <h2 id="on-demand-title">Turn off Batch Mode?</h2>
   <p id="on-demand-message">This will deselect all selected images</p>
   <form method="dialog">
     <button type="submit" value="cancel" autofocus>Cancel</button>
     <button type="submit" value="continue">Continue</button>
+  </form>
+</dialog>
+<dialog class="confirmation" id="confirm-duplicates" aria-labelledby="duplicate-title"
+        aria-describedby="duplicate-message">
+  <h2 id="duplicate-title">Download again?</h2>
+  <p id="duplicate-message"></p>
+  <form method="dialog">
+    <button id="skip-duplicates" type="submit" value="cancel" autofocus>Cancel</button>
+    <button type="submit" value="continue">Download again</button>
   </form>
 </dialog>
 </body>

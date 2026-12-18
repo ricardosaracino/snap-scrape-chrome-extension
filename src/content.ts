@@ -38,10 +38,13 @@ function install() {
 
   let tabId: number | undefined;
   let revision: AbortController;
+  let scrollSync: AbortController | undefined;
   let source: Source;
   let adapter: Adapter;
   let session: Session;
   let gallery: Gallery;
+  let activePhoto: string | undefined;
+  let blockReason: string | undefined;
   let timer: number | undefined;
   let previous = new WeakMap<Element, Group>();
 
@@ -62,27 +65,34 @@ function install() {
     return adapter.notice?.();
   }
 
-  function message() {
-
-    const reason = blocked();
-
-    if (reason) {
-      return reason;
-    }
-
-    if (gallery.items.size) {
-      return '';
-    }
-
-    return adapter.scrollFeed
-      ? 'No accessible images yet. Scroll down here to load more posts or refresh.'
-      : 'No accessible images yet. Scroll the page or refresh.';
-  }
-
   function publish(update: FeedUpdate) {
 
     for (const port of panels) {
       port.postMessage(update);
+    }
+  }
+
+  function setScrollSync(enabled: boolean) {
+
+    if (!enabled) {
+      scrollSync?.abort();
+      scrollSync = undefined;
+    } else if (!scrollSync && adapter.scrollFeed) {
+      scrollSync = new AbortController();
+      window.addEventListener('scroll', syncGallery, { passive: true, signal: scrollSync.signal });
+    }
+  }
+
+  function syncGallery() {
+
+    if (!panels.size || document.hidden || activePhoto || location.href !== source.url) {
+      return;
+    }
+
+    const position = adapter.feedPosition?.();
+
+    if (position && !blocked()) {
+      publish({ type: 'feedPosition', position });
     }
   }
 
@@ -105,9 +115,11 @@ function install() {
         reset,
         order: gallery.order,
         autoSelect: gallery.autoSelect,
-        canScrollFeed: !!adapter.scrollFeed,
+        canScrollFeed: !!adapter.scrollFeed && !blockReason,
+        canOpenPhoto: !!adapter.viewer,
+        activePhoto,
         anchor: reset ? session.anchor : undefined,
-        message: message(),
+        message: blockReason ?? '',
       });
     }
   }
@@ -153,11 +165,20 @@ function install() {
     );
 
     sendGroups(reset ? [...gallery.groups.values()] : changed, reset);
+
+    // X can mount the posts for a new screen after the last scroll event.
+    if (!reset && scrollSync) {
+      syncGallery();
+    }
   }
 
   function scan(roots: ParentNode[], reset = false) {
 
-    const posts = blocked()
+    const previousBlock = blockReason;
+
+    blockReason = blocked();
+
+    const posts = blockReason
       ? []
       : roots
         .flatMap((root) => adapter.discover(root))
@@ -182,6 +203,9 @@ function install() {
 
     if (reset || posts.length || !gallery.items.size) {
       merge(posts, reset);
+    } else if (previousBlock !== blockReason) {
+      // A sign-in prompt can interrupt an existing feed without changing its photos.
+      sendGroups([]);
     }
 
     if (posts.length && adapter.expand) {
@@ -245,7 +269,10 @@ function install() {
     }
 
     for (const record of records) {
-      if (record.type === 'attributes' && record.target instanceof Element) {
+      if (
+        record.target instanceof Element &&
+        (record.type === 'attributes' || (blockReason && record.removedNodes.length))
+      ) {
         scheduleScan(record.target);
       } else {
         for (const node of record.addedNodes) {
@@ -261,11 +288,26 @@ function install() {
 
   function navigate() {
 
-    if (source && location.href === source.url) {
+    const photo = source && adapter.viewer?.current(location.href);
+
+    if (photo || (source && location.href === source.url)) {
+      const key =
+        photo &&
+        gallery.groups.get(photo.id)?.images.find((item) => item.position === photo.position)?.key;
+
+      if (key !== activePhoto) {
+        activePhoto = key;
+        publish({ type: 'viewer', key });
+      }
+
       return false;
     }
 
+    activePhoto = undefined;
+
     observer.disconnect();
+
+    setScrollSync(false);
 
     revision?.abort();
 
@@ -481,6 +523,10 @@ function install() {
       disconnected = true;
 
       panels.delete(port);
+
+      if (!panels.size) {
+        setScrollSync(false);
+      }
     });
 
     // Only the worker sees this document's actual tab ID in the message sender.
@@ -498,7 +544,7 @@ function install() {
 
     panels.add(port);
 
-    port.onMessage.addListener((action: GalleryAction & { revision: string }) => {
+    port.onMessage.addListener(async (action: GalleryAction & { revision: string }) => {
 
       if (navigate() || source.revision !== action.revision) {
         return;
@@ -506,12 +552,45 @@ function install() {
 
       if (action.type === 'autoSelect') {
         gallery.autoSelect = action.enabled;
+      } else if (action.type === 'scrollSync') {
+        setScrollSync(action.enabled);
       } else if (action.type === 'select') {
         gallery.select(action);
       } else if (action.type === 'scroll') {
         session.anchor = action.anchor;
-      } else if (action.type === 'scrollFeed' && !document.hidden && !blocked()) {
-        adapter.scrollFeed?.();
+
+        if (scrollSync && action.position && !document.hidden && !blocked()) {
+          adapter.scrollFeed?.(action.position, scrollSync.signal);
+        }
+      } else if (action.type === 'scrollFeed') {
+        if (scrollSync && !document.hidden && !blocked()) {
+          adapter.scrollFeed?.(undefined, scrollSync.signal, action.lastPost);
+        }
+      } else if (adapter.viewer && !document.hidden && !blocked()) {
+        const item = gallery.items.get(action.key);
+
+        if (!item || (action.type === 'closePhoto' && action.key !== activePhoto)) {
+          return;
+        }
+
+        if (action.type === 'syncPhoto') {
+          if (scrollSync) {
+            adapter.viewer.sync(item, scrollSync.signal);
+          }
+
+          return;
+        }
+
+        const message =
+          action.type === 'closePhoto'
+            ? await adapter.viewer.close()
+            : await adapter.viewer.open(item, revision.signal);
+
+        navigate();
+
+        if (message && !disconnected && source.revision === action.revision) {
+          port.postMessage({ type: 'notice', message } satisfies FeedUpdate);
+        }
       }
     });
 
@@ -525,6 +604,7 @@ function install() {
 
     if (!chrome.runtime?.id) {
       observer.disconnect();
+      setScrollSync(false);
       revision?.abort();
       window.clearInterval(poll);
 

@@ -224,6 +224,7 @@ export class Queue {
 
     if (added.length) {
       batch.entries.push(...added);
+      batch.selections.push({ end: batch.entries.length });
 
       if (this.parallelProgress) {
         this.parallelProgress = { ...this.parallelProgress, total: batch.entries.length };
@@ -239,11 +240,43 @@ export class Queue {
     return true;
   }
 
+  decideDuplicates(id: string, selection: number, allow: boolean) {
+
+    return this.run(async () => {
+
+      const batch = this.current;
+
+      if (
+        !batch ||
+        batch.id !== id ||
+        batch.cancelled ||
+        this.closed ||
+        this.stopRequested === id ||
+        !batch.duplicate ||
+        batch.duplicate.selection !== selection
+      ) {
+        return false;
+      }
+
+      batch.selections[selection].allowDuplicates = allow;
+
+      batch.duplicate = undefined;
+
+      if (!(await this.save(batch, []))) {
+        return false;
+      }
+
+      await this.advance(batch, []);
+
+      return true;
+    });
+  }
+
   restore(saved?: Promise<Batch | undefined>, claimed = new Set<number>()) {
 
     return this.run(async () => {
 
-      const batch = await (saved ?? this.store.load());
+      const batch = saved ? await saved : await this.store.load();
 
       if (!batch) {
         return;
@@ -334,6 +367,8 @@ export class Queue {
         ? advanceProgress(previous, changed, this.active.size)
         : progress(batch);
 
+    counts.duplicate = batch.duplicate;
+
     // Keep the batch busy until the last cancellation checkpoint is durable.
     if (stopping) {
       counts.done = false;
@@ -343,7 +378,7 @@ export class Queue {
       this.parallelProgress = counts;
     }
 
-    if (previous && !batch.cancelled && !counts.done) {
+    if (previous && previous.duplicate === counts.duplicate && !batch.cancelled && !counts.done) {
       this.progressTimer ??= setTimeout(() => {
 
         this.progressTimer = undefined;
@@ -410,6 +445,7 @@ export class Queue {
     while (
       !this.closed &&
       !batch.cancelled &&
+      !batch.duplicate &&
       this.stopRequested !== batch.id &&
       this.active.size < limit &&
       this.cursor < batch.entries.length
@@ -417,10 +453,24 @@ export class Queue {
       const entry = batch.entries[this.cursor];
 
       if (entry.state === 'pending') {
+        // A paused transfer may have disappeared while the worker slept. A decline
+        // still applies to the image that prompted the question.
+        if (
+          entry.duplicateSelection !== undefined &&
+          batch.selections[entry.duplicateSelection].allowDuplicates === false
+        ) {
+          entry.state = 'skipped';
+          changed.push(entry);
+          this.cursor++;
+
+          continue;
+        }
+
         if (!this.pool.take(this, entry, () => this.resume(batch, entry))) {
           break;
         }
 
+        entry.duplicateSelection = undefined;
         entry.state = 'resolving';
         this.active.add(entry);
         launch.push(entry);
@@ -433,13 +483,15 @@ export class Queue {
 
     const cancelling = batch.cancelled;
 
-    const checkpoint = writes.length && !cancelling ? this.save(batch, writes) : undefined;
+    // A pending duplicate can change state while this write is in flight.
+    // Only count results that were final when we scheduled the write.
+    const finished = changed.filter((entry) => entry.state !== 'pending' && !isLive(entry));
 
-    // Fill vacated slots immediately. Resolution can overlap the previous file's write,
-    // but the replacement cannot dispatch until both checkpoints have committed.
+    // Resolve replacements while the previous file's write commits. Dispatch still
+    // waits for both the result and the replacement's own start checkpoint.
     const lookups = this.parallelProgress ? launch.map((entry) => this.lookup(batch, entry)) : [];
 
-    if (checkpoint && !(await checkpoint)) {
+    if (writes.length && !cancelling && !(await this.save(batch, writes))) {
       return;
     }
 
@@ -447,10 +499,13 @@ export class Queue {
       return;
     }
 
-    for (const entry of writes) {
-      if (entry.state === 'resolving') {
-        this.effects.report(batch, entry);
-      } else if (entry.state === 'saved' || entry.state === 'failed' || entry.state === 'skipped') {
+    for (const entry of finished) {
+      // Declining another copy leaves the original result badge intact.
+      if (
+        entry.state === 'saved' ||
+        entry.state === 'failed' ||
+        (entry.state === 'skipped' && entry.duplicateSelection === undefined)
+      ) {
         this.effects.report(batch, entry, entry.state);
       }
     }
@@ -459,7 +514,7 @@ export class Queue {
       return;
     }
 
-    await this.notify(batch, changed);
+    await this.notify(batch, finished);
 
     for (const [index, entry] of launch.entries()) {
       if (this.stopRequested !== batch.id && this.isCurrent(batch, entry)) {
@@ -485,18 +540,66 @@ export class Queue {
 
   private async saveName(batch: Batch, entry: Entry) {
 
-    const handle = batch.target.source.handle;
+    const handle = entry.handle ?? batch.target.source.handle;
 
     entry.stem = prefix(handle) + ' ' + (await this.store.nextTimestamp(handle));
 
     await this.store.save(batch, [entry]);
-
-    return entry.stem;
   }
 
   private lookup(batch: Batch, entry: Entry) {
 
+    // Recheck the live document after confirmation, even if the worker stayed awake.
+    // The user may have navigated away or the image link may have expired.
     return this.effects.resolve(batch, entry).catch(() => undefined);
+  }
+
+  // Check and claim a URL in the same turn, even when two tabs resolve it together.
+  private deferDuplicate(batch: Batch, entry: Entry, hash: string) {
+
+    const match = this.pool.matchingDownload(hash);
+
+    if (!match && !this.store.hasDownloaded(hash)) {
+      return false;
+    }
+
+    // An on-demand click can join a batch without inheriting the last click's answer.
+    const selection = batch.selections.findIndex(({ end }) => entry.position < end);
+
+    const { end, allowDuplicates } = batch.selections[selection];
+
+    if (allowDuplicates) {
+      return false;
+    }
+
+    entry.duplicateSelection = selection;
+
+    if (allowDuplicates === false) {
+      entry.state = 'skipped';
+
+      return true;
+    }
+
+    // Release a waiting slot before rewinding the cursor to this image.
+    const waiting = batch.entries[this.cursor];
+
+    if (waiting?.state === 'pending') {
+      this.pool.release(waiting, this);
+    }
+
+    const first = batch.selections[selection - 1]?.end ?? 0;
+
+    batch.duplicate ??= {
+      selection,
+      multiple: end - first > 1,
+      inProgress: !!match && match.state !== 'saved',
+    };
+
+    entry.state = 'pending';
+
+    this.cursor = Math.min(this.cursor, entry.position);
+
+    return true;
   }
 
   private async resolve(batch: Batch, entry: Entry, lookup = this.lookup(batch, entry)) {
@@ -540,6 +643,8 @@ export class Queue {
 
         if (result.kind === 'unavailable' && batch.mode === 'parallel') {
           // The document is gone. Do not send thousands of messages to a dead tab.
+          batch.duplicate = undefined;
+
           for (const waiting of batch.entries) {
             if (waiting.state === 'pending') {
               waiting.state = 'failed';
@@ -562,8 +667,21 @@ export class Queue {
         return;
       }
 
+      if (this.deferDuplicate(batch, entry, hash)) {
+        await this.advance(batch, [entry]);
+
+        return;
+      }
+
+      const { source } = batch.target;
+
+      // A timeline can mix authors. Keep the post's handle through response naming and recovery.
+      if (source.adapter === 'x' || !source.handle) {
+        entry.handle = prefix(result.author || '');
+      }
+
       if (batch.options?.handleFolder) {
-        entry.folder = prefix(result.author || batch.target.source.handle);
+        entry.folder = entry.handle ?? prefix(result.author || source.handle);
       }
 
       entry.state = 'starting';
@@ -571,24 +689,30 @@ export class Queue {
       entry.fingerprint = hash;
       entry.format = urlFormat(url);
 
-      const preparing =
-        batch.mode === 'parallel' ? this.store.prepare(batch, entry) : this.saveName(batch, entry);
+      try {
 
-      const stem = await preparing.catch(() => undefined);
+        if (batch.mode === 'parallel') {
+          entry.stem = await this.store.prepare(batch, entry);
+        } else {
+          await this.saveName(batch, entry);
+        }
+
+      } catch {
+
+        if (this.isCurrent(batch, entry)) {
+          entry.state = 'failed';
+          entry.error = 'Could not save the download start';
+          await this.advance(batch, [entry]);
+        }
+
+        return;
+      }
 
       if (!this.isCurrent(batch, entry) || entry.state !== 'starting') {
         return;
       }
 
-      if (!stem) {
-        entry.state = 'failed';
-        entry.error = 'Could not save the download start';
-        await this.advance(batch, [entry]);
-
-        return;
-      }
-
-      entry.stem = stem;
+      this.effects.report(batch, entry);
 
       if (batch.mode === 'parallel') {
         this.urls.set(entry, url);
@@ -795,6 +919,7 @@ export class Queue {
 
     if (!batch.cancelled) {
       batch.cancelled = true;
+      batch.duplicate = undefined;
       await this.store.save(batch, []).catch(() => this.store.remove());
       await this.notify(batch, [], true);
     }
@@ -819,6 +944,13 @@ export class Queue {
 
     if (transfers.length) {
       await Promise.all(transfers);
+    }
+
+    // Chrome may already have completed a file when cancellation reached the worker.
+    const saved = changed.filter((entry) => entry.state === 'saved');
+
+    if (saved.length) {
+      await this.store.save(batch, saved).catch(() => undefined);
     }
 
     await this.advance(batch, changed);

@@ -2,7 +2,7 @@
 
 Snap Scrape collects images from the current tab in Chrome’s side panel. Click a thumbnail to save one image, drag across several to save them together, or turn on **Batch Mode** to review your choices before downloading.
 
-[Install](#install-from-source) · [Gallery controls](#gallery-controls) · [Batch Mode](#batch-mode) · [Settings](#settings) · [Development](#development) · [Privacy](#privacy) · [License](#license)
+[Install](#install-from-source) · [Gallery controls](#gallery-controls) · [Batch Mode](#batch-mode) · [Settings](#settings) · [Duplicates](#duplicate-downloads) · [Development](#development) · [Store release](#chrome-web-store-release) · [Privacy](#privacy) · [License](#license)
 
 ![Chrome showing a photo gallery beside Snap Scrape. A drag box covers eight Alpine Light thumbnails and the header reads 8 selected, 0 saved, 0 failed.](assets/screenshots/default-drag.png)
 
@@ -19,15 +19,15 @@ npm run build
 2. Click **Load unpacked** and choose the generated `dist/` directory.
 3. Open a web page, sign in if needed, and click **Snap Scrape** in the extensions menu or toolbar. This starts a scan of that tab and loads previews directly from image hosts.
 
-Each tab gets its own gallery, selection and download queue, even when two tabs show the same URL. After editing the code, rebuild and click **Reload** on the extension card.
+Each tab gets its own gallery, selection and download queue. [Duplicate detection](#duplicate-downloads) works across tabs. After editing the code, rebuild and click **Reload** on the extension card.
 
 ## Gallery controls
 
 **New tabs start with Batch Mode off.** Clicking an unselected thumbnail starts a download immediately. During a drag, the count at the top left previews the selection. Release the mouse to download the newly selected images or press **Escape** to cancel the drag.
 
-Scroll the **side panel** to browse images. On X and Twitter timelines, profiles, Media grids and searches, scrolling down near the last two rows also advances the feed to find more photos. If the gallery fits in the panel, scroll down over it or focus it and press **Page Down**. Scrolling back up only moves the gallery.
+By default, images must be **at least 500 px in both dimensions**. To see and save smaller images, turn off **Ignore small images** in [Settings](#settings).
 
-On other pages, scroll the **source page** to discover more images. The controls at the top right of the grid stay in place as you scroll.
+Scroll the **side panel** to browse images. The controls at the top right of the grid stay in place. Scroll the **source page** to discover more images. On [X and Twitter](#browsing-x-and-twitter), you can turn on **Scroll sync** to scroll both together.
 
 | Gesture                          | Result                                                                                                                                 |
 |----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
@@ -37,11 +37,24 @@ On other pages, scroll the **source page** to discover more images. The controls
 | **Shift-drag**                   | Add the images in the box to your selection.                                                                                           |
 | **Ctrl-drag** or **⌘-drag**      | Toggle each image inside the box.                                                                                                      |
 | **Ctrl + scroll** over the grid  | Scroll up to zoom in or down to zoom out.                                                                                              |
-| **Ctrl + 0** in the side panel   | Reset thumbnails to 100% (128 px).                                                                                                     |
+| **Ctrl + 0** in the side panel   | Reset thumbnails to 100% (160 px).                                                                                                     |
 | **Shift + scroll** over the grid | Scroll up to move left or down to move right when a thumbnail is wider than the panel.                                                 |
 | **−** or **+**                   | Resize thumbnails in 32 px steps, from 64 px up to the panel width. Narrowing the panel keeps your zoom level.                         |
-| **Full screen** (next to **+**)  | Hide the panel header and footer. Click the inward-facing corners to bring them back.                                                  |
+| **Scroll sync** (paired arrows)  | Link the gallery and feed on supported X and Twitter pages. A slash through the arrows means sync is off.                              |
+| **Full screen** (four corners)   | Hide the panel header and footer. Click the inward-facing corners to bring them back.                                                  |
 | **Refresh** (circular arrow)     | Rescan the same feed while keeping the selection and scroll position.                                                                  |
+
+### Browsing X and Twitter
+
+**Scroll sync** is off by default in each tab. On timelines, profiles, Media grids and searches, click the paired arrows beside **Full screen** to turn it on. The button appears only when sync is available. Snap Scrape remembers your choice until you close the tab.
+
+With sync on, scrolling the feed brings the same posts into view in the gallery. When you scroll the gallery down, X follows the photo at the bottom right. Scroll up and X follows the photo at the top left. If you reverse direction, X gradually shifts between those photos as you scroll. Move the pointer to a thumbnail and pause, or focus it with **Tab**, to bring its post into view.
+
+Keep scrolling down at the end of the synced gallery to load more posts. If all thumbnails fit in the panel, scroll down over the gallery or focus it and press **Page Down** to catch up to the last photo and continue browsing.
+
+**Open on X** (↗) works even when sync is off. Click the arrow at the bottom right of a thumbnail to view the photo without selecting or downloading it. Choose another photo from the same post to move through the carousel. Choose a different post and Snap Scrape closes the previous viewer before opening the new photo. Click **×** on the active thumbnail to return to the feed with your gallery position and selections intact.
+
+If X has unloaded a post, Snap Scrape tries its last known position. If the photo is still missing, scroll to the post on X and try again. If the panel can’t return to the feed, use the close button on X.
 
 ## Batch Mode
 
@@ -66,13 +79,13 @@ Open **Settings** with the three vertical dots beside the panel’s close button
 | **Select new images**   | Automatically selects images discovered later in this feed. Existing selections stay unchanged.                             |
 | **Sequential download** | Waits for Chrome to finish each file before starting the next. A failure stops the batch. A skipped image lets it continue. |
 | **Bottom up**           | Starts with the last selected image and works back to the first, including within each post.                                |
-| **Ignore small images** | Hides known files under 300 px wide or tall. When only a preview is available, the size check waits for the full image.     |
+| **Ignore small images** | On by default. Skips images under 500 px wide or tall. If only a preview is available, it checks the full image later.      |
 | **Folder per handle**   | Creates a subfolder for each author under Chrome’s Downloads directory. Generic pages use the page author or hostname.      |
 
-**Select new images** applies to the current feed. **Batch Mode** and **Sequential download** apply to the tab. The last three switches also set defaults for new panels in the current browser session. Changing them leaves other open tabs alone. Restarting Chrome resets all switches to off.
+**Select new images** applies to the current feed. **Batch Mode** and **Sequential download** apply to the tab. The last three switches also set defaults for new panels in the current browser session. Changing them leaves other open tabs alone. After Chrome restarts, only **Ignore small images** is on.
 
 <details>
-<summary>View the Settings menu with all five switches off</summary>
+<summary>View Settings with Ignore small images turned off for the sample albums</summary>
 
 ![The Settings menu open over the same seven-photo selection. Sequential download is off, so up to 12 images can download at once across all tabs.](assets/screenshots/settings.png)
 
@@ -80,19 +93,35 @@ Open **Settings** with the three vertical dots beside the panel’s close button
 
 ## Downloads and recovery
 
-By default, the queue runs from top to bottom with up to **12 simultaneous downloads** shared across tabs. Files can finish out of order. Each tab runs one batch at a time.
+By default, the queue runs from top to bottom with up to **12 simultaneous downloads** shared across tabs. Files can finish out of order. With Batch Mode off, you can keep picking images while earlier downloads run.
 
-| Thumbnail mark  | Meaning                        | What to do                                                                                    |
-|-----------------|--------------------------------|-----------------------------------------------------------------------------------------------|
-| Green check     | Chrome confirmed the save.     | Find the file in Chrome’s downloads. [See the seven saved photos](assets/store/04-saved.png). |
-| Orange triangle | Snap Scrape skipped the image. | Hover for the reason, such as a size limit or an unavailable original.                        |
-| Red cross       | The download failed.           | Hover for details. Click **Retry** in the footer to try only the failed images again.         |
+### Duplicate downloads
 
-- In the Batch Mode download dialog, **Cancel**, **Escape** or **×** stops the active and queued downloads for that tab. Cancelling a transfer in Chrome also stops its batch. Completed files stay on disk.
-- Keep the source tab and feed open during a download. Reopening the panel on the same document restores the Batch Mode selection, scroll position, results and batch progress. Reloading the page starts a new gallery. Closing the tab cancels its batch and clears its per-tab settings.
-- If a large selection exceeds Chrome’s session storage limit, try smaller batches. Snap Scrape never moves the queue to disk.
+Snap Scrape asks **Download again?** when it recognizes a file already downloading or recently saved in any Snap Scrape tab. Your answer applies only to the current click, drag or batch.
 
-Files use local time in `Handle yyyyMMddHHmmssffff.ext`, for example `Ridgeline 202612161330031230.jpg`. The final digit distinguishes files for the same handle within a millisecond. Parallel downloads use dispatch time and sequential downloads use response time. Sort by **Name** to see timestamp order.
+- **Download again** saves another copy of each duplicate. Snap Scrape rechecks the source page before starting the transfer.
+- **Cancel** skips a single duplicate. **Skip duplicates** keeps the new images in a larger selection. **Escape** does the same as the skip or cancel button in this prompt.
+- If you close the panel before answering, reopen it in the same tab to continue. Transfers already underway can finish while the prompt is open.
+
+Snap Scrape compares the full download URL, including its query string. A new signed link to the same image can count as new. Only successful saves enter the session cache. Deleting a file leaves its fingerprint in the cache. Older entries can expire as the cache fills, and restarting Chrome clears it.
+
+### Results and recovery
+
+Look at the top right of each thumbnail. Declining another copy leaves the previous badge in place.
+
+- **✓ Saved** means Chrome confirmed the download. Find the file in Chrome’s downloads. [See all seven saved photos](assets/store/04-saved.png).
+- An **orange triangle** marks a skipped image, such as a file below the size limit or a preview without an available original. Hover for the reason.
+- A **red cross** marks a failed download. Hover for details or click **Retry** in the footer to try just the failed images again.
+
+In the **Downloading** dialog, **Cancel**, **Escape** or **×** stops active and queued downloads for that tab. Cancelling a transfer in Chrome also stops its batch. Completed files stay on disk.
+
+Keep the source tab and feed open. Reopening the panel on the same document restores the Batch Mode selection, scroll position, results and batch progress. Reloading the page starts a new gallery. Closing the tab cancels its batch and clears its per-tab settings. If a large selection exceeds Chrome’s session storage limit, try smaller batches.
+
+### Filenames
+
+Files use local time in `Handle yyMMddHHmmssfff.ext`. For example, `Ridgeline 261216133003123.jpg` represents December 16, 2026 at 13:30:03.123. If files for the same handle would share a timestamp, Snap Scrape advances the next one by one millisecond. Parallel downloads use dispatch time and sequential downloads use response time.
+
+On X and Twitter, each filename starts with the post author’s handle without the `@`, even on the Home timeline. **Folder per handle** uses the same handle. If the post exposes no handle, Snap Scrape uses `Images`.
 
 ## Site support
 
@@ -106,13 +135,13 @@ On X and Twitter, Chrome chooses a preview to match the thumbnail size and your 
 
 Remote images must use HTTPS, even on HTTP pages. For local galleries, HTTP also works on `localhost` and `127.0.0.1`.
 
-On pages without dedicated support, Snap Scrape uses the generic image scanner. If a site loads a full image only in its viewer, open the image on the source page, then click **Refresh** in the gallery. Snap Scrape does not click through carousels or unlock restricted content. Use it only for images you have permission to save. Site layouts and account access can affect results.
+On pages without dedicated support, Snap Scrape uses the generic image scanner. If a site loads a full image only in its viewer, open the image on the source page, then click **Refresh** in the gallery. Snap Scrape does not unlock restricted content. Use it only for images you have permission to save. Site layouts and account access can affect results.
 
 ## Permissions and local data
 
 The [manifest](src/manifest.json) uses `activeTab` and `scripting` to scan a page when you open the extension, `sidePanel` for the gallery, `downloads` to save files, and `storage` for settings and queue state. HTTPS permissions for `patreon.com`, `x.com`, `twitter.com` and their `www` hosts let an open panel reconnect after navigation. On other sites, click the extension again if Chrome needs to grant access.
 
-Snap Scrape uses Chrome’s in-memory session storage for settings, active queues and filename timestamps. Downloads can resume when the worker wakes up in the same session. Finishing or cancelling a batch clears its queue.
+Snap Scrape uses Chrome’s in-memory session storage for settings, active queues, filename timestamps and fingerprints of recent download URLs. Downloads can resume when the worker wakes up in the same session. Finishing or cancelling a batch clears its queue.
 
 Restarting Chrome or disabling, reloading or updating the extension clears its session storage. Downloaded files and Chrome’s own download history and cache can remain.
 
@@ -127,18 +156,22 @@ npm test
 npm run lint
 npm run format:check
 npm run test:browser
+npm audit
 ```
 
-The Chromium test exercises the native side panel, drag selection, a 5,000-image gallery, concurrent tabs, file transfers, retries, cancellation and worker recovery. It restarts Chromium with the same profile to check that settings reset and legacy data is removed. Site-specific tests use local fixtures.
+The Chromium test exercises the native side panel, drag selection, a 5,000-image gallery, concurrent tabs, duplicate confirmations, file transfers, retries, cancellation and worker recovery. Local fixtures cover two-way scrolling between X and the gallery, hover, keyboard focus and opening and closing a multi-photo post. The test restarts Chromium with the same profile to check the default size filter and removal of legacy data.
 
-- [Site adapters](src/adapters/) discover images and resolve download links. The [content script](src/content.ts) watches for changes and updates the [gallery](src/gallery.ts).
-- The [panel](src/panel/) renders rows around the viewport and handles selections. The [worker](src/worker/) schedules transfers and tracks progress per tab.
-- [Icons](src/icons/), [store graphics](assets/store/), [social previews](assets/social/), [artwork](assets/artwork/) and [favicons](assets/favicons/) are kept separately. The extension bundles only the PNG icons.
+### Project layout
+
+- The [content script](src/content.ts) chooses a [site adapter](src/adapters/index.ts), watches the page and updates the [gallery](src/gallery.ts).
+- The [panel](src/panel/index.ts) handles settings and download prompts. Its [grid](src/panel/grid.ts) renders rows around the viewport and handles selections.
+- The [worker](src/worker/index.ts) connects Chrome’s download events to [per-tab queues](src/worker/queue.ts). The [shared pool](src/worker/pool.ts) limits concurrency and checks active transfers. The [session store](src/worker/store.ts) saves queue progress, timestamps and up to 64 URL fingerprints per SHA-256 first byte across 256 buckets.
+- The extension bundles the PNGs in `src/icons`. Store graphics, social previews, artwork and favicons live under `assets`.
 - Formatting and lint rules are adapted from [Snap Copy](https://github.com/ricardosaracino/snap-copy).
 
 ### Regenerate screenshots
 
-Run both commands after changing the visible UI. Each builds the extension and opens a [local gallery](tests/fixtures/gallery.html) of [15 photos](tests/fixtures/photos/README.md). The photos and screenshots stay out of `dist/`.
+Run both commands after changing the visible UI. Each builds the extension and opens a [local gallery](tests/fixtures/gallery.html) of [15 photos](tests/fixtures/photos/README.md). The capture script zooms out one step to 128 px to fit five columns and turns off **Ignore small images** in its temporary profile to include the 320 px photos. The photos and screenshots stay out of `dist/`.
 
 | Command                     | Output                                                                                                                                                                                                       |
 |-----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -149,7 +182,7 @@ On Windows, the capture script runs Chromium on a temporary desktop and includes
 
 ## Chrome Web Store release
 
-Run `npm run release` to lint, check formatting, run unit tests and verify the exact ZIP in Chromium. The ZIP and a standalone copy of the privacy policy go in `release/`. Use `npm run package` for a quick local build without the test suite.
+Regenerate the [screenshots](#regenerate-screenshots) after a UI or version change. Then run `npm run release` to lint, check formatting, run unit tests, validate the store images and test a fresh extraction of the ZIP in Chromium. The command writes `release/snap-scrape-chrome-extension-<version>.zip` and a standalone `release/privacy.html`. Use `npm run package` for a quick local build without the test suite.
 
 The [store submission guide](STORE.md) includes the description, artwork, permission justifications, data disclosures and reviewer instructions. Packaging is local. No script publishes the extension or the policy.
 

@@ -11,6 +11,9 @@ import {
   type Found,
   type Site,
 } from './common';
+import { xAuthor } from './x';
+import { xHosts } from './x-grid';
+import { photoInfo } from './x-viewer';
 
 const containers =
   'article, [role="article"], .gallery, [data-gallery], [role="group"], section, figure';
@@ -87,8 +90,10 @@ export const generic: Site = {
   match: (url) => /^https?:$/.test(url.protocol),
   create(url) {
 
-    const handle =
-      document.querySelector<HTMLMetaElement>('meta[name="author"]')?.content?.trim() ||
+    // X can show posts on routes outside the dedicated timeline scanner.
+    const handle = xHosts.includes(url.hostname)
+      ? ''
+      : document.querySelector<HTMLMetaElement>('meta[name="author"]')?.content?.trim() ||
       url.hostname;
 
     const mounted = new Map<string, WeakRef<HTMLImageElement>>();
@@ -109,7 +114,15 @@ export const generic: Site = {
         const images = regions(root, 'img') as HTMLImageElement[];
 
         for (const image of images) {
-          const { group, title, permalink, id } = groupFor(image);
+          const { group, title, permalink, id: groupId } = groupFor(image);
+
+          const photo = handle
+            ? undefined
+            : photoInfo(image.closest('a[href]')?.getAttribute('href') ?? null);
+
+          const author = handle || xAuthor(image, photo?.author);
+
+          const id = handle ? groupId : JSON.stringify([groupId, photo?.id ?? author]);
 
           const existing = groups.get(id);
 
@@ -135,7 +148,7 @@ export const generic: Site = {
             id,
             title,
             permalink,
-            author: handle,
+            author,
             images: [],
           };
 

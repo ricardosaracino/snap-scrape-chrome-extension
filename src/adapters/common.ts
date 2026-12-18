@@ -3,6 +3,8 @@ import {
   logPath,
   urlFormat,
   webUrl,
+  type FeedPosition,
+  type GalleryPosition,
   type Item,
   type Post,
   type Resolution,
@@ -19,7 +21,16 @@ export interface Adapter {
 
   notice?(): string | undefined;
 
-  scrollFeed?(): void;
+  scrollFeed?(position?: GalleryPosition, signal?: AbortSignal, lastPost?: string): void;
+
+  feedPosition?(): FeedPosition | undefined;
+
+  viewer?: {
+    current(href: string): { id: string; position: number } | undefined;
+    sync(item: Item, signal: AbortSignal): void;
+    open(item: Item, signal: AbortSignal): Promise<string | undefined>;
+    close(): Promise<string | undefined>;
+  };
 
   region?(element: Element): Element;
 

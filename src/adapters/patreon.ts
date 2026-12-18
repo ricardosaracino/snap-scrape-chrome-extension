@@ -396,7 +396,7 @@ export const patreon: Site = {
           // The gallery can attach its props after the first scan. Recheck misses
           // together on demand rather than injecting once per image.
           if (!urls?.length && missing.has(id) && !signal.aborted) {
-            lookup([...missing], false);
+            await lookup([...missing], false);
           }
 
           if (originals.get(id) !== initial) {

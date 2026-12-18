@@ -106,15 +106,18 @@ const css = files['privacy.css'].toString().replaceAll(/@font-face\{[^}]*\}/g, '
 
 const policy = files['privacy.html']
   .toString()
-  .replace('<link rel="stylesheet" href="privacy.css" />', () => `<style>${css}</style>`)
+  .replace(/<link rel="stylesheet" href="privacy\.css"\s*\/?>/, () => `<style>${css}</style>`)
   .replaceAll(
     /icons\/icon\d+\.png/g,
     (path) => 'data:image/png;base64,' + files[path].toString('base64'),
   );
 
+assert.ok(policy.includes('Limited Use'), 'Missing privacy policy text');
 assert.ok(
-  policy.includes('Limited Use') && !policy.includes('privacy.css') && !css.includes('url('),
+  policy.includes('<style>') && !policy.includes('privacy.css'),
+  'Privacy CSS was not inlined',
 );
+assert.ok(!css.includes('url('), 'Standalone privacy policy depends on external assets');
 
 const archive = `release/${pkg.name}-${manifest.version}.zip`;
 

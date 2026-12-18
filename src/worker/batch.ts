@@ -4,10 +4,12 @@ export interface Entry {
   position: number;
   key: string;
   stem: string;
+  handle?: string;
   folder?: string;
   state: 'pending' | 'resolving' | 'starting' | 'transferring' | Result | 'cancelled';
   attemptedAt?: number;
   fingerprint?: string;
+  duplicateSelection?: number;
   format?: string;
   downloadId?: number;
   error?: string;
@@ -19,6 +21,8 @@ export interface Batch {
   mode: Mode;
   options?: DownloadOptions;
   cancelled: boolean;
+  selections: { end: number; allowDuplicates?: boolean }[];
+  duplicate?: Progress['duplicate'];
   entries: Entry[];
 }
 
@@ -65,6 +69,7 @@ export function freeze(
     mode,
     options,
     cancelled: false,
+    selections: [{ end: ordered.length }],
     entries: ordered.map(pending),
   };
 }
@@ -75,6 +80,7 @@ export function progress(batch: Batch): Progress {
     id: batch.id,
     tabId: batch.target.tabId,
     onDemand: batch.options?.onDemand,
+    duplicate: batch.duplicate,
     total: batch.entries.length,
     saved: 0,
     skipped: 0,

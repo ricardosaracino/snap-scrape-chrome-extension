@@ -1,6 +1,5 @@
 import type { Media } from '../model';
 import {
-  absolute,
   context,
   direct,
   excluded,
@@ -15,6 +14,7 @@ import {
 } from './common';
 import { xHosts, type GridPhotos, type GridRequest } from './x-grid';
 import { canResizeXPhoto, xPhotoUrl } from './x-media';
+import { dialogs, photoInfo, xViewer } from './x-viewer';
 
 const tweet = 'article[data-testid="tweet"],article,[data-testid="tweet"]';
 
@@ -24,21 +24,28 @@ const skip =
   excluded +
   ',[data-testid="card.wrapper"],[data-testid="videoPlayer"],[data-testid="videoComponent"],[data-testid="UserAvatar-Container"],[data-testid="placementTracking"],[data-testid="promotedIndicator"]';
 
-const photo = /^\/([^/]+)\/status\/(\d+)\/photo\/(\d+)\/?$/;
-
-const dialogs = '[role="dialog"],[data-testid="swipe-to-dismiss"]';
-
 // X keeps the media grid in the same document when the user opens a photo.
 const viewed = new Map<string, Media[]>();
 
-function scrollFeed() {
+export function xAuthor(element: Element, linked?: string) {
 
-  if (document.querySelector(dialogs)) {
-    return;
+  // Look only in the post's author block. Mentions in the text can name other users.
+  const card = element.closest(tweet);
+
+  const name = card?.querySelector('[data-testid="User-Name"]');
+
+  if (name && name.closest(tweet) === card) {
+    for (const label of [...name.querySelectorAll('span, a'), name]) {
+      const handle = text(label).match(/^@(\w{1,15})$/)?.[1];
+
+      if (handle) {
+        return handle;
+      }
+    }
   }
 
-  // Keep some overlap so X can mount the next posts before recycling the current ones.
-  window.scrollBy({ top: window.innerHeight * 0.8, behavior: 'instant' });
+  // Media tiles can have only a photo link. /i/status/... carries no handle.
+  return linked && /^\w{1,15}$/.test(linked) && linked !== 'i' ? linked : 'Images';
 }
 
 function visualOrder(a: Element, b: Element) {
@@ -48,30 +55,6 @@ function visualOrder(a: Element, b: Element) {
   const right = b.getBoundingClientRect();
 
   return Math.abs(left.top - right.top) < 4 ? left.left - right.left : left.top - right.top;
-}
-
-function photoInfo(href: string | null) {
-
-  const full = absolute(href);
-
-  if (!full) {
-    return;
-  }
-
-  const url = new URL(full);
-
-  const match = xHosts.includes(url.hostname) && url.pathname.match(photo);
-
-  if (match && Number(match[3]) > 0) {
-    return {
-      author: match[1],
-      id: match[2],
-      position: Number(match[3]) - 1,
-      permalink: url.origin + '/' + match[1] + '/status/' + match[2],
-    };
-  }
-
-  return;
 }
 
 function title(card: Element, author: string) {
@@ -181,11 +164,13 @@ function viewerPhotos(root: ParentNode, focus: NonNullable<ReturnType<typeof pho
   }
 
   if (images.length) {
+    const author = xAuthor(viewer, focus.author);
+
     return {
       id: focus.id,
-      author: focus.author,
+      author,
       permalink: focus.permalink,
-      title: '@' + focus.author,
+      title: '@' + author,
       anchor: viewer,
       images,
     };
@@ -231,6 +216,10 @@ export const twitter: Site = {
     }
 
     const inspected = new WeakMap<Element, Found>();
+
+    const viewer = focus ? undefined : xViewer(url.origin, skip);
+
+    const feed = (timeline || profile) && parts[1] !== 'status' ? viewer : undefined;
 
     async function expand(posts: Found[], refresh: boolean, retry?: (posts: Found[]) => void) {
 
@@ -308,7 +297,9 @@ export const twitter: Site = {
     return {
       context: source,
       supported: timeline || profile || !!focus,
-      scrollFeed: (timeline || profile) && parts[1] !== 'status' ? scrollFeed : undefined,
+      scrollFeed: feed?.scrollFeed,
+      feedPosition: feed?.feedPosition,
+      viewer,
       notice: () =>
         /^\/(i\/flow\/login|login)\b/.test(url.pathname) ||
         document.querySelector(
@@ -354,7 +345,9 @@ export const twitter: Site = {
             '[data-testid="tweetPhoto"] img,img[src*="/media/"],img[data-src*="/media/"]',
           );
 
-          const { author, id, permalink, position } = info;
+          const { id, permalink, position } = info;
+
+          const author = xAuthor(anchor, info.author);
 
           const post =
             posts.get(id) ??
@@ -372,6 +365,10 @@ export const twitter: Site = {
           }
 
           if (post.images.length) {
+            if (!posts.has(id)) {
+              viewer?.remember(id, images[0]);
+            }
+
             posts.set(id, post);
           }
         }

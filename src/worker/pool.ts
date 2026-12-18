@@ -16,6 +16,17 @@ export class DownloadPool {
 
   private waiting = new Map<Entry, { queue: Queue; resume: () => void }>();
 
+  matchingDownload(hash: string) {
+
+    // During recovery Chrome can confirm one file while another lookup is still
+    // pending. Its fingerprint must stay visible until the queue saves the result.
+    return [...this.active].find(
+      (entry) =>
+        entry.fingerprint === hash &&
+        (entry.state === 'starting' || entry.state === 'transferring' || entry.state === 'saved'),
+    );
+  }
+
   // Reserve even unconfirmed starts across all tabs before any queue resumes.
   reserve(entry: Entry, queue: Queue) {
 

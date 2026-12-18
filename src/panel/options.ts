@@ -1,12 +1,18 @@
 import { minImageSize, optionsKey, parallelLimit, type DownloadOptions, type Mode } from '../model';
 
-export function bindOptions(tabId: number | undefined, filterSmall: (enabled: boolean) => void) {
+export function bindOptions(
+  tabId: number | undefined,
+  filterSmall: (enabled: boolean) => void,
+  setScrollSync: (enabled: boolean) => void,
+) {
 
   const input = (id: string) => document.getElementById(id) as HTMLInputElement;
 
   const sequential = input('sequential');
 
   const advancedMode = input('advanced-mode');
+
+  const scrollSync = document.querySelector<HTMLButtonElement>('#scroll-sync')!;
 
   const bottomUp = input('bottom-up');
 
@@ -87,6 +93,19 @@ export function bindOptions(tabId: number | undefined, filterSmall: (enabled: bo
     }
 
     advancedMode.checked = values[advancedMode.id] ?? false;
+
+    setScrollSync(values[scrollSync.id] ?? false);
+
+    scrollSync.onclick = () => {
+
+      const enabled = !values[scrollSync.id];
+
+      values[scrollSync.id] = enabled;
+
+      setScrollSync(enabled);
+
+      void chrome.storage.session.set({ [key]: values });
+    };
 
     if (!saved[key]) {
       await chrome.storage.session.set({ [key]: values });

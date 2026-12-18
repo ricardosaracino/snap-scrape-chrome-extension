@@ -264,6 +264,11 @@ async function handle(tabId: number, request: WorkerRequest) {
   switch (request.type) {
     case 'progress':
       return queue.status();
+    case 'duplicates':
+      return (
+        typeof request.allow === 'boolean' &&
+        queue.decideDuplicates(request.id, request.selection, request.allow)
+      );
     case 'begin': {
       const { target, keys, mode } = request;
 
@@ -369,7 +374,7 @@ chrome.runtime.onMessage.addListener(
     if (
       sender.tab ||
       tabId === undefined ||
-      !['begin', 'progress', 'cancel'].includes(request.type) ||
+      !['begin', 'progress', 'cancel', 'duplicates'].includes(request.type) ||
       ('tabId' in request && request.tabId !== tabId) ||
       (request.type === 'begin' && request.target?.tabId !== tabId)
     ) {

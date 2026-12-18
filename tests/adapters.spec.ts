@@ -438,27 +438,201 @@ describe('X and Twitter', () => {
   const anchor = (status: number, i: number) =>
     `<a href="/author/status/${status}/photo/${i}"><div data-testid="tweetPhoto"><img alt="Sunrise ${i}" src="https://pbs.twimg.com/media/${status}-${i}?format=jpg&amp;name=small"></div></a>`;
 
+  it.each(['https://x.com/home', 'https://twitter.com/home', 'https://x.com/i/lists/123'])(
+      'finds each photo author on %s without using the page name or mentions',
+      (url) => {
+        fixture(`<article>
+        <div data-testid="User-Name"><span>Artist</span><span>@Lake_View</span></div>
+        <div data-testid="tweetText">Thanks @Other</div>
+        ${anchor(91, 1).replace('/author/', '/i/')}
+      </article>
+      <article>${anchor(92, 1).replace('/author/', '/Hilltops/')}</article>
+      <article>${anchor(93, 1).replace('/author/', '/i/')}</article>`, url);
+        expect(site(url).discover(document).map((post) => post.author)).toEqual([
+          'Lake_View', 'Hilltops', 'Images',
+        ]);
+      },
+  );
+
   it('only offers feed scrolling on X timelines, searches, profiles and Media grids', () => {
     for (const url of ['https://x.com/home', 'https://twitter.com/search?q=photos',
       'https://www.twitter.com/author', 'https://www.x.com/author/media']) {
       expect(site(url).scrollFeed, url).toBeTypeOf('function');
+      expect(site(url).feedPosition, url).toBeTypeOf('function');
     }
     for (const url of [patreon, 'https://example.test/', 'https://x.com/i/flow/login',
       'https://x.com/author/status/42', 'https://x.com/author/status/42/photo/1']) {
       expect(site(url).scrollFeed, url).toBeUndefined();
+      expect(site(url).feedPosition, url).toBeUndefined();
     }
   });
 
-  it('leaves the feed behind an X dialog in place', () => {
-    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {
+  it('tracks live X photo centers across a Media grid and skips recycled and unloaded tiles', () => {
+    const url = 'https://x.com/author/media';
+    fixture([41, 42, 43, 44].map((id) => anchor(id, 1)).join(''), url);
+    const feed = site(url);
+    const offsets = [200, 600, 600, 1000];
+    for (const [i, image] of Array.from(document.images).entries()) {
+      vi.spyOn(image, 'getBoundingClientRect').mockImplementation(() =>
+          new DOMRect(0, offsets[i] + window.innerHeight / 2 - window.scrollY - 50, 100, 100));
+    }
+    feed.discover(document);
+    expect(feed.feedPosition!()).toBeUndefined();
+    try {
+      vi.stubGlobal('scrollY', 300);
+      expect(feed.feedPosition!()).toEqual({ from: '41', to: '42', progress: 0.25 });
+      document.links[1].href = '/author/status/99/photo/1';
+      document.links[2].remove();
+      offsets[3] = 700;
+      expect(feed.feedPosition!()).toEqual({ from: '41', to: '44', progress: 0.2 });
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog"></div>');
+      expect(feed.feedPosition!()).toBeUndefined();
+      document.querySelector('[role="dialog"]')!.remove();
+      vi.stubGlobal('scrollY', 0);
+      expect(feed.feedPosition!()).toEqual({ from: '41', to: '41', progress: 0 });
+      document.body.replaceChildren();
+      expect(feed.feedPosition!()).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores panel animation frames and lets a direct scroll on X take over', () => {
+    const url = 'https://x.com/home';
+    fixture(`<article>${anchor(41, 1)}</article>`, url);
+    const feed = site(url);
+    vi.spyOn(document.images[0], 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 800, 100, 100));
+    feed.discover(document);
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(4000);
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation((options) => {
+      vi.stubGlobal('scrollY', (options as ScrollToOptions).top);
     });
-    const feed = site('https://x.com/home');
-    fixture('<div role="dialog"></div>');
-    feed.scrollFeed!();
-    expect(scroll).not.toHaveBeenCalled();
-    document.querySelector('[role="dialog"]')!.remove();
-    feed.scrollFeed!();
-    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: window.innerHeight * 0.8, behavior: 'instant' });
+    vi.useFakeTimers();
+    try {
+      feed.scrollFeed!();
+      vi.advanceTimersToNextFrame();
+      expect(window.scrollY).toBeGreaterThan(0);
+      expect(feed.feedPosition!()).toBeUndefined();
+      vi.stubGlobal('scrollY', 250);
+      expect(feed.feedPosition!()).toEqual({ from: '41', to: '41', progress: 0 });
+      vi.runAllTimers();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      feed.scrollFeed!();
+      vi.runAllTimers();
+      expect(window.scrollY).toBeGreaterThan(250);
+      expect(feed.feedPosition!()).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses for X dialogs and stops following when the feed changes', () => {
+    vi.useFakeTimers();
+    try {
+      const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {
+      });
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(window.innerHeight * 3);
+      const feed = site('https://x.com/home');
+      fixture('<div role="dialog"></div>');
+      feed.scrollFeed!();
+      vi.runAllTimers();
+      expect(scroll).not.toHaveBeenCalled();
+      document.querySelector('[role="dialog"]')!.remove();
+      feed.scrollFeed!();
+      vi.runAllTimers();
+      expect(scroll).toHaveBeenLastCalledWith({ top: window.innerHeight * 0.8, behavior: 'instant' });
+
+      const revision = new AbortController();
+      scroll.mockClear();
+      feed.scrollFeed!(undefined, revision.signal);
+      vi.advanceTimersToNextFrame();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      revision.abort();
+      vi.runAllTimers();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retargets a smooth scroll between remembered posts after X removes them', () => {
+    const url = 'https://x.com/home';
+    fixture(`<article>${anchor(41, 1)}</article><article>${anchor(42, 1)}</article>`, url);
+    const feed = site(url);
+    for (const [i, image] of Array.from(document.images).entries()) {
+      vi.spyOn(image, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 1000 + i * 800, 200, 200));
+    }
+    feed.discover(document);
+    document.body.replaceChildren();
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(4000);
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {
+    });
+    vi.useFakeTimers();
+    try {
+      const top = { from: '41', to: '41', progress: 0 };
+      const bottom = { from: '41', to: '42', progress: 1 };
+      feed.scrollFeed!({ top, bottom, shift: 1 }, signal);
+      vi.advanceTimersToNextFrame();
+      feed.scrollFeed!({ top, bottom: { ...bottom, progress: 0.25 }, shift: -0.25 }, signal);
+      vi.runAllTimers();
+      // At a quarter of the way between the two images, the lower edge is at 1400.
+      expect(scroll).toHaveBeenLastCalledWith({ top: 1400 + 64 - window.innerHeight, behavior: 'instant' });
+      feed.scrollFeed!({ top, bottom, shift: 0.5 }, signal);
+      vi.runAllTimers();
+      expect(scroll).toHaveBeenLastCalledWith({ top: 1500 - window.innerHeight / 2, behavior: 'instant' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('catches up to a dense gallery and extends an unfinished scroll at the bottom', () => {
+    const url = 'https://x.com/author/media';
+    fixture(anchor(51, 1), url);
+    const feed = site(url);
+    vi.spyOn(document.images[0], 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 9000, 200, 200));
+    feed.discover(document);
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(12000);
+    vi.spyOn(window, 'scrollTo').mockImplementation((options) => {
+      vi.stubGlobal('scrollY', (options as ScrollToOptions).top);
+    });
+    vi.useFakeTimers();
+    try {
+      feed.scrollFeed!(undefined, signal, '51');
+      vi.advanceTimersToNextFrame();
+      expect(window.scrollY).toBeGreaterThan(0);
+      expect(window.scrollY).toBeLessThan(9000 - window.innerHeight);
+      feed.scrollFeed!(undefined, signal, '51');
+      vi.runAllTimers();
+      expect(window.scrollY).toBeCloseTo(9100 - window.innerHeight / 2 + window.innerHeight * 0.8);
+      expect(feed.feedPosition!()).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('tries the saved position but never opens a recycled link to a different post', async () => {
+    const url = 'https://x.com/author/media';
+    fixture(anchor(51, 1), url);
+    const feed = site(url);
+    vi.spyOn(document.images[0], 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 950, 100, 100));
+    const [item] = items(feed.discover(document));
+    const link = document.querySelector('a')!;
+    link.href = '/author/status/52/photo/1';
+    const click = vi.spyOn(link, 'click');
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {
+    });
+    vi.useFakeTimers();
+    try {
+      const result = feed.viewer!.open(item, signal);
+      await vi.runAllTimersAsync();
+      expect(await result).toContain('Scroll to the post');
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 1000 - window.innerHeight / 2, behavior: 'instant' });
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('offers the page thumbnail and only larger X previews, keeping the photo format', () => {
@@ -626,10 +800,10 @@ describe('X and Twitter', () => {
   it('groups and filters photos without opening the viewer when the original fails', async () => {
     fixture(
       `<article><div data-testid="tweetText">Morning light</div>${anchor(1, 2)}${anchor(1, 1)}
-       <div data-testid="card.wrapper">${anchor(2, 1)}</div><div data-testid="videoPlayer">${anchor(3, 1)}</div>
-       <img alt="Author" src="https://pbs.twimg.com/profile_images/profile.jpg"></article>
-       <article><time>May 10</time>${anchor(4, 1)}</article>
-       <article><div data-testid="promotedIndicator"></div>${anchor(5, 1)}</article>`,
+        <div data-testid="card.wrapper">${anchor(2, 1)}</div><div data-testid="videoPlayer">${anchor(3, 1)}</div>
+        <img alt="Author" src="https://pbs.twimg.com/profile_images/profile.jpg"></article>
+      <article><time>May 10</time>${anchor(4, 1)}</article>
+      <article><div data-testid="promotedIndicator"></div>${anchor(5, 1)}</article>`,
       'https://twitter.com/author',
     );
     const adapter = site('https://twitter.com/author');
@@ -682,10 +856,10 @@ describe('generic pages', () => {
     const photo = cdn + 'post/3/abc/small/image.png?token-hash=private&token-time=456';
     fixture(
       `<nav><img alt="" class="avatar" src="${avatar}"><img alt="" src="${avatar}"></nav>
-       <main>
-         <picture><img alt="" aria-hidden="true" src="${cover}"></picture>
-         <a href="/posts/story-3" data-preview-only="true"><img alt="" src="${photo}"></a>
-       </main>`,
+      <main>
+        <picture><img alt="" aria-hidden="true" src="${cover}"></picture>
+        <a href="/posts/story-3" data-preview-only="true"><img alt="" src="${photo}"></a>
+      </main>`,
       home,
     );
     const adapter = site(home);
@@ -784,7 +958,7 @@ describe('generic pages', () => {
     const base = 'https://example.test/';
     fixture(
       `<img src="/placeholder.png" srcset="/lake.jpg 1x, /lake-large.jpg 2x">
-       <img src="/placeholder.png" srcset="/hill.jpg 1x, /hill-large.jpg 2x">`,
+      <img src="/placeholder.png" srcset="/hill.jpg 1x, /hill-large.jpg 2x">`,
       base,
     );
     const adapter = site(base);

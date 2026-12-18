@@ -27,6 +27,8 @@ const dialog = document.querySelector<HTMLDialogElement>('#download-progress')!;
 
 const confirmation = document.querySelector<HTMLDialogElement>('#confirm-on-demand')!;
 
+const duplicates = document.querySelector<HTMLDialogElement>('#confirm-duplicates')!;
+
 const progressTitle = document.getElementById('progress-title')!;
 
 const progress = document.querySelector('progress')!;
@@ -102,7 +104,11 @@ const grid = new Grid(
   downloadPicks,
 );
 
-const options = bindOptions(tabId, (enabled) => grid.filterSmall(enabled));
+const options = bindOptions(
+  tabId,
+  (enabled) => grid.filterSmall(enabled),
+  (enabled) => grid.setScrollSync(enabled),
+);
 
 const ready = options.ready.then(() => grid.onDemand(!advancedMode.checked));
 
@@ -212,6 +218,66 @@ async function checkProgress() {
   }
 }
 
+function confirmDuplicates(state?: Progress) {
+
+  duplicates.onsubmit = null;
+  duplicates.onclose = null;
+  duplicates.close();
+
+  if (!state?.duplicate) {
+    return;
+  }
+
+  const {
+    id,
+    duplicate: { selection, multiple, inProgress },
+  } = state;
+
+  document.getElementById('duplicate-message')!.textContent = multiple
+    ? 'Some images were saved this session or are downloading now. Save another copy of each duplicate? New images will download either way.'
+    : inProgress
+      ? 'This image is already downloading. Do you want another copy?'
+      : 'You already saved this image during this Chrome session.';
+
+  button('skip-duplicates').textContent = multiple ? 'Skip duplicates' : 'Cancel';
+
+  async function decide(allow: boolean) {
+
+    duplicates.onsubmit = null;
+    duplicates.onclose = null;
+
+    const accepted = await request<boolean>({
+      type: 'duplicates',
+      id,
+      selection,
+      allow,
+    }).catch(() => false);
+
+    if (!accepted) {
+      await checkProgress();
+
+      if (batch?.id === id && batch.duplicate?.selection === selection) {
+        confirmDuplicates(batch);
+      }
+    }
+  }
+
+  // Chrome can defer a hidden panel's close event until its tab is visible again.
+  duplicates.onsubmit = (event) => {
+
+    void decide(
+      event.submitter instanceof HTMLButtonElement && event.submitter.value === 'continue',
+    );
+  };
+  duplicates.onclose = () => {
+
+    if (!duplicates.open) {
+      void decide(false);
+    }
+  };
+  duplicates.showModal();
+}
+
 function show(state: Progress | null) {
 
   if (state && state.tabId !== tabId) {
@@ -219,6 +285,8 @@ function show(state: Progress | null) {
   }
 
   const previous = batch?.id;
+
+  const selection = batch?.duplicate?.selection;
 
   // A restarting worker may report an earlier batch that was already finished.
   if (state?.done && state.id !== previous) {
@@ -231,10 +299,17 @@ function show(state: Progress | null) {
     enable();
   }
 
-  // The batch retains its presentation across switch changes and panel reopens.
-  if (state?.onDemand) {
-    return;
+  if (!state?.onDemand) {
+    showProgress(state, previous);
   }
+
+  // On reopen, the confirmation must sit above any restored progress dialog.
+  if (batch?.id !== previous || selection !== batch?.duplicate?.selection) {
+    confirmDuplicates(batch);
+  }
+}
+
+function showProgress(state: Progress | null, previous?: string) {
 
   if (state) {
     renderProgress(state);
@@ -337,7 +412,13 @@ async function attach() {
         return;
       }
 
-      if (update.type === 'result' && update.session === target?.source.session) {
+      if (update.type === 'notice') {
+        grid.notify(update.message);
+      } else if (update.type === 'feedPosition') {
+        grid.followFeed(update.position);
+      } else if (update.type === 'viewer') {
+        grid.setActivePhoto(update.key);
+      } else if (update.type === 'result' && update.session === target?.source.session) {
         grid.result(update);
       } else if (update.type === 'feed') {
         const reset =
@@ -424,7 +505,7 @@ async function startDownload(action: HTMLButtonElement) {
       target,
       keys,
       ...options.read(),
-    });
+    }).catch(() => false);
 
     if (!started) {
       await checkProgress();
@@ -507,6 +588,11 @@ chrome.runtime.onMessage.addListener((event, sender) => {
 chrome.tabs.onUpdated.addListener((id, change) => {
 
   if (id === tabId && change.status === 'complete') {
+    // X reports completion on modal history changes. A real page load disconnects the port.
+    if (port && target?.source.adapter === 'x') {
+      return;
+    }
+
     void attach();
   }
 });

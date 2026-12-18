@@ -182,6 +182,25 @@ svg {
   display: flex;
 }
 
+#scroll-sync[hidden],
+#scroll-sync[aria-pressed='true'] .sync-off,
+#scroll-sync[aria-pressed='false'] .sync-on {
+  display: none;
+}
+
+#scroll-sync[aria-pressed='true'] {
+  background: #49204f;
+}
+
+#scroll-sync[aria-pressed='false'] {
+  color: #bcbcc5;
+}
+
+#scroll-sync:hover {
+  background: #55345c;
+  color: var(--text);
+}
+
 body:has(#fullscreen[aria-pressed='true']) :is(header, footer),
 #fullscreen[aria-pressed='true'] .expand,
 #fullscreen[aria-pressed='false'] .restore {
@@ -202,7 +221,8 @@ body:has(#fullscreen[aria-pressed='true']) :is(header, footer),
 
 #close svg,
 #close-options svg,
-#dismiss svg {
+#dismiss svg,
+.close-photo svg {
   stroke-width: 3;
 }
 
@@ -355,6 +375,8 @@ body:has(#advanced-mode:checked) #viewport {
 }
 
 #rows {
+  --columns: 1;
+  --thumb: 160px;
   position: relative;
   min-width: calc(var(--thumb) + 24px);
 }
@@ -402,6 +424,49 @@ body:has(#advanced-mode:checked) #viewport {
   grid-template-columns: repeat(var(--columns), var(--thumb));
   justify-content: space-evenly;
   gap: 8px;
+}
+
+.photo {
+  position: relative;
+  display: grid;
+  container-type: inline-size;
+}
+
+.open-photo,
+.result {
+  --inset: 8px;
+  position: absolute;
+  right: var(--inset);
+  font-size: clamp(12px, 10px + 1.5cqi, 14px);
+}
+
+.open-photo svg,
+.result svg {
+  width: 1.6em;
+  height: 1.6em;
+}
+
+.open-photo {
+  bottom: var(--inset);
+  padding: 0.4em;
+  background: #09090bdb;
+  color: var(--text);
+}
+
+.open-photo:is(:hover, :focus-visible) {
+  color: var(--primary);
+}
+
+.open-photo:not(.close-photo) use,
+.close-photo svg > path {
+  display: none;
+}
+
+@media (hover: hover) {
+  .photo:not(:hover, :focus-within) .open-photo:not(.close-photo) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 .tile {
@@ -487,19 +552,32 @@ body:has(#advanced-mode:checked) #viewport {
 }
 
 .result {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-  width: 24px;
-  height: 24px;
-  padding: 2px;
+  top: var(--inset);
+  display: flex;
+  align-items: center;
+  padding: 0.2em;
   background: #09090bcc;
   border-radius: 6px;
+}
+
+.result svg {
   stroke-width: 3.5;
 }
 
 .saved {
-  color: #22c55e;
+  gap: 0.25em;
+  padding: 0.45em 0.7em 0.45em 0.5em;
+  border-radius: 999px;
+  background: #09090bdb;
+  color: #fff;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.saved svg {
+  width: 1.3em;
+  height: 1.3em;
+  stroke-width: 2;
 }
 
 .skipped {
@@ -508,6 +586,25 @@ body:has(#advanced-mode:checked) #viewport {
 
 .failed {
   color: #ef4444;
+}
+
+@container (width < 96px) {
+  /* Leave the center of the smallest thumbnails clear for selection. */
+  .open-photo,
+  .result {
+    --inset: 6px;
+    font-size: 10px;
+  }
+
+  .saved {
+    gap: 2px;
+    padding: 4px;
+  }
+
+  .saved svg {
+    width: 12px;
+    height: 12px;
+  }
 }
 
 footer {
@@ -580,20 +677,20 @@ body:has(#advanced-mode:not(:checked)) #download {
 }
 
 #retry,
-#confirm-on-demand [value='continue'] {
+.confirmation [value='continue'] {
   gap: 10px;
   height: 38px;
   font-size: 16px;
   font-weight: 700;
 }
 
-#confirm-on-demand [value='continue'] {
+.confirmation [value='continue'] {
   background: var(--primary);
   color: var(--ink);
   padding: 0 18px;
 }
 
-#confirm-on-demand [value='continue']:hover:enabled {
+.confirmation [value='continue']:hover:enabled {
   background: #f0abfc;
 }
 
@@ -664,22 +761,28 @@ dialog::backdrop {
   background: #000b;
 }
 
-#confirm-on-demand {
+.confirmation {
   font-size: 15px;
 }
 
-#on-demand-message {
+.confirmation p {
   margin-top: 12px;
   color: #d4d4d8;
   text-wrap: balance;
 }
 
-#confirm-on-demand form {
+.confirmation form {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
   margin-top: 24px;
+}
+
+#confirm-duplicates button {
+  flex: auto;
+  font-size: 14px;
+  padding-inline: 12px;
 }
 
 progress {
@@ -714,7 +817,7 @@ progress::-webkit-progress-value {
 }
 
 #cancel,
-#confirm-on-demand [value='cancel'] {
+.confirmation [value='cancel'] {
   border: 1px solid #71717a;
   padding: 7px 20px;
   font-weight: 600;
@@ -793,8 +896,8 @@ progress::-webkit-progress-value {
   }
 }
 
-@media (max-width: 310px) {
-  /* Leave the first post's checkbox clear of the gallery controls. */
+@media (max-width: 317px) {
+  /* Fit all five icons on X and leave room for the first post's checkbox elsewhere. */
   .actions {
     gap: 0;
     padding-inline: 4px;

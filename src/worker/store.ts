@@ -20,6 +20,8 @@ export interface Store {
 
   remove(): Promise<void>;
 
+  hasDownloaded(hash: string): boolean;
+
   nextTimestamp(handle: string): Promise<string>;
 
   prepare(batch: Batch, entry: Entry): Promise<string>;
@@ -32,16 +34,28 @@ function order({ entries, ...meta }: Batch): Order {
   return { ...meta, keys: entries.map((entry) => entry.key) };
 }
 
-function timestamp(ticks: number) {
-
-  return new Date(Math.floor(ticks / 10)).toISOString().replace(/\D/g, '') + (ticks % 10);
-}
-
 export function openStores(session: SessionStorage) {
+
+  // Group by the first byte of the URL digest. A completion only rewrites one small
+  // list, and at most 256 lists of 64 digests share session memory with the queues.
+  const history = new Map<string, string[]>();
+
+  const historyKey = (hash: string) => 'saved:' + hash.slice(0, 2);
+
+  const historyKeys = Array.from({ length: 256 }, (_, i) =>
+    historyKey(i.toString(16).padStart(2, '0')),
+  );
 
   // One writer owns all tabs. Allocate names in write order, even if two
   // tabs start the same author's files in the same millisecond.
-  let committed = Promise.resolve();
+  let committed = session.get(historyKeys).then((records) => {
+
+    for (const [key, hashes] of Object.entries(records)) {
+      if (Array.isArray(hashes)) {
+        history.set(key, hashes);
+      }
+    }
+  });
 
   function schedule(task: () => Promise<void>) {
 
@@ -54,26 +68,31 @@ export function openStores(session: SessionStorage) {
 
   const clocks = new Map<string, number>();
 
-  async function reserve(handle: string, records: Record<string, unknown>, count: number) {
+  async function reserve(handles: string[], records: Record<string, unknown>) {
 
-    const key = 'clock:' + prefix(handle).toLowerCase();
+    const keys = handles.map((handle) => 'clock:' + handle.toLowerCase());
 
-    const previous = clocks.get(key) ?? Number((await session.get(key))[key] ?? 0);
+    const missing = [...new Set(keys.filter((key) => !clocks.has(key)))];
 
-    // Shift to local wall time. Use the fourth fractional digit to break ties.
+    const saved = missing.length ? await session.get(missing) : {};
+
     const now = Date.now();
 
     const local = now - new Date(now).getTimezoneOffset() * 60_000;
 
-    const first = Math.max(local * 10, previous + 1);
+    // Advance ties per handle, including repeated authors within one parallel write.
+    return keys.map((key) => {
 
-    const last = first + count - 1;
+      const previous = clocks.get(key) ?? Number(saved[key] ?? 0);
 
-    clocks.set(key, last);
+      const timestamp = Math.max(local, previous + 1);
 
-    records[key] = last;
+      clocks.set(key, timestamp);
 
-    return first;
+      records[key] = timestamp;
+
+      return new Date(timestamp).toISOString().slice(2).replace(/\D/g, '');
+    });
   }
 
   function forTab(tabId: number): Store {
@@ -86,6 +105,7 @@ export function openStores(session: SessionStorage) {
       batch: Batch;
       entries: Map<number, Entry>;
       starts: Entry[];
+      saveOrder: boolean;
       done: Promise<void>;
     }
 
@@ -102,27 +122,33 @@ export function openStores(session: SessionStorage) {
       const records: Record<string, unknown> = {};
 
       if (starts.length) {
-        const handle = prefix(batch.target.source.handle);
+        const handles = starts.map((entry) => entry.handle ?? prefix(batch.target.source.handle));
 
-        let ticks = await reserve(handle, records, starts.length);
+        const stamps = await reserve(handles, records);
 
-        for (const entry of starts) {
-          entry.stem = handle + ' ' + timestamp(ticks++);
+        for (const [index, entry] of starts.entries()) {
+          entry.stem = handles[index] + ' ' + stamps[index];
         }
       }
 
-      // Keep the order once. Only an on-demand append or cancellation changes it.
-      if (batch.cancelled || [...entries.values()].some((entry) => entry.state === 'pending')) {
+      if (write.saveOrder) {
         records[key] = order(batch);
       }
 
-      // After a transfer, recovery only needs the result for progress and the
-      // Chrome ID to prevent another start from claiming the same download.
+      // A paused entry only needs its selection to recover a pending decision.
       for (const entry of entries.values()) {
         const { state, downloadId } = entry;
 
+        if (state === 'saved' && entry.fingerprint) {
+          const bucket = historyKey(entry.fingerprint);
+
+          records[bucket] = history.get(bucket);
+        }
+
         records[row(entry.position)] = JSON.stringify(
-          isLive(entry) ? entry : { state, downloadId },
+          isLive(entry)
+            ? entry
+            : { state, downloadId, duplicateSelection: entry.duplicateSelection },
         );
       }
 
@@ -137,13 +163,33 @@ export function openStores(session: SessionStorage) {
           batch,
           entries: new Map(),
           starts: [],
+          saveOrder: false,
           done: schedule(() => commit(write)),
         };
 
         writing = write;
       }
 
+      // Keep a decision or cancellation even when another transfer joins the same write.
+      writing.saveOrder ||= batch.cancelled || (!start && !changed.length);
+
       for (const entry of changed) {
+        // Losing the source can dismiss a duplicate question without a panel reply.
+        writing.saveOrder ||=
+          entry.state === 'pending' ||
+          (entry.state === 'failed' && entry.duplicateSelection !== undefined);
+
+        // Publish a completed URL before another tab can claim the released slot.
+        if (entry.state === 'saved' && entry.fingerprint) {
+          const hash = entry.fingerprint;
+
+          const bucket = historyKey(hash);
+
+          const recent = history.get(bucket) ?? [];
+
+          history.set(bucket, [hash, ...recent.filter((value) => value !== hash)].slice(0, 64));
+        }
+
         writing.entries.set(entry.position, { ...entry });
       }
 
@@ -202,20 +248,24 @@ export function openStores(session: SessionStorage) {
           await session.remove(keys.filter((name) => name === key || name.startsWith(key + ':')));
         });
       },
+      hasDownloaded(hash) {
+
+        return history.get(historyKey(hash))?.includes(hash) ?? false;
+      },
       async nextTimestamp(handle) {
 
-        let ticks = 0;
+        let stamp = '';
 
         await schedule(async () => {
 
           const records = {};
 
-          ticks = await reserve(handle, records, 1);
+          [stamp] = await reserve([prefix(handle)], records);
 
           await session.set(records);
         });
 
-        return timestamp(ticks);
+        return stamp;
       },
       async prepare(batch, entry) {
 

@@ -9,7 +9,7 @@ export interface DownloadOptions {
   handleFolder?: boolean;
 }
 
-export const minImageSize = 300;
+export const minImageSize = 500;
 
 export function isSmall(width?: number, height?: number) {
 
@@ -79,6 +79,7 @@ export interface Progress {
   id: string;
   tabId: number;
   onDemand?: boolean;
+  duplicate?: { selection: number; multiple: boolean; inProgress: boolean };
   total: number;
   saved: number;
   failed: number;
@@ -96,11 +97,42 @@ export interface ScrollAnchor {
   offset: number;
 }
 
+export interface FeedPosition {
+  from: string;
+  to: string;
+  progress: number;
+}
+
+export interface GalleryPosition {
+  top: FeedPosition;
+  bottom: FeedPosition;
+  shift: number;
+}
+
+// A post may be missing from either view while X loads images or the panel filters them.
+export function feedOffset(
+  { from, to, progress }: FeedPosition,
+  offsets: ReadonlyMap<string, number>,
+) {
+
+  const start = offsets.get(from);
+
+  const end = offsets.get(to);
+
+  if (start === undefined || end === undefined) {
+    return start ?? end;
+  }
+
+  return start + (end - start) * progress;
+}
+
 export type GalleryAction =
   | Selection
   | { type: 'autoSelect'; enabled: boolean }
-  | { type: 'scroll'; anchor: ScrollAnchor }
-  | { type: 'scrollFeed' };
+  | { type: 'scrollSync'; enabled: boolean }
+  | { type: 'scroll'; anchor: ScrollAnchor; position?: GalleryPosition }
+  | { type: 'syncPhoto' | 'openPhoto' | 'closePhoto'; key: string }
+  | { type: 'scrollFeed'; lastPost?: string };
 
 export type ResultUpdate = {
   type: 'result';
@@ -110,22 +142,30 @@ export type ResultUpdate = {
   reason?: string;
 };
 
-export type FeedUpdate =
-  | {
+export interface Feed {
   type: 'feed';
   source: Source;
   groups: Group[];
   order: string[];
   autoSelect: boolean;
   canScrollFeed: boolean;
+  canOpenPhoto: boolean;
+  activePhoto?: string;
   anchor?: ScrollAnchor;
   message: string;
   reset: boolean;
 }
+
+export type FeedUpdate =
+  | Feed
+  | { type: 'feedPosition'; position: FeedPosition }
+  | { type: 'viewer'; key?: string }
+  | { type: 'notice'; message: string }
   | ResultUpdate;
 
 export type WorkerRequest =
   | { type: 'begin'; target: Target; keys: string[]; mode: Mode; options: DownloadOptions }
+  | { type: 'duplicates'; id: string; selection: number; allow: boolean }
   | { type: 'cancel'; id: string }
   | { type: 'progress' };
 

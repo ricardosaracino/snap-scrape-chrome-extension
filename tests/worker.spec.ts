@@ -16,7 +16,7 @@ it('suggests a filename exactly once on success, no match, failure and foreign d
   });
   try {
     const filename = vi.spyOn(TabQueues.prototype, 'filename')
-      .mockResolvedValueOnce('Author/Handle 202612161330031230.png')
+      .mockResolvedValueOnce('Author/Handle 261216133003123.png')
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error('Cannot name this download'));
     await import('../src/worker/index');
@@ -34,7 +34,7 @@ it('suggests a filename exactly once on success, no match, failure and foreign d
     await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
     expect(filename).toHaveBeenCalledTimes(3);
     expect(saved).toHaveBeenCalledExactlyOnceWith({
-      filename: 'Author/Handle 202612161330031230.png', conflictAction: 'uniquify',
+      filename: 'Author/Handle 261216133003123.png', conflictAction: 'uniquify',
     });
     expect(missing).toHaveBeenCalledExactlyOnceWith(undefined);
     expect(failed).toHaveBeenCalledExactlyOnceWith();

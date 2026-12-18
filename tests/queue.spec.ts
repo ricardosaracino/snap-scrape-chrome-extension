@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { type Progress, type Resolution, type Result, type Target } from '../src/model';
-import { type Batch, prefix } from '../src/worker/batch';
+import { type Batch, fingerprint, prefix } from '../src/worker/batch';
 import { type Effects, Queue, type Transfer } from '../src/worker/queue';
 import { openStores, type Store } from '../src/worker/store';
 import { TabQueues } from '../src/worker/tabs';
@@ -29,6 +29,11 @@ const keysFor = (length: number) => Array.from({ length }, (_, i) => String(i));
 
 function openStore(session = sessionStorageMock()) {
   return openStores(session).forTab(target.tabId);
+}
+
+async function answerDuplicates(queue: Queue, allow: boolean, selection = 0) {
+  await wait(() => expect(queue.status()?.duplicate?.selection).toBe(selection));
+  expect(await queue.decideDuplicates(queue.status()!.id, selection, allow)).toBe(true);
 }
 
 function harness(store: Store = openStore()) {
@@ -125,8 +130,142 @@ it('clears a stale checkpoint and releases active slots if session storage fills
   expect((await session.getKeys()).every((key) => key.startsWith('clock:'))).toBe(true);
   set.mockRestore();
   await h.queue.begin(target, keysFor(12), 'parallel');
+  await answerDuplicates(h.queue, true);
   await wait(() => expect(h.starts).toHaveLength(24));
   await h.queue.cancel(h.queue.status()!.id);
+});
+
+it('remembers only fingerprints of saved URLs across tabs and worker restarts', async () => {
+  const session = sessionStorageMock();
+  const h = harness(openStore(session));
+  const url = 'https://photos.test/full.jpg?token=private&image=1';
+  const hash = await fingerprint(url);
+  h.effects.resolve = async () => ({ kind: 'ready', width: 720, height: 600, url });
+  await h.queue.begin(target, ['A'], 'parallel');
+  await wait(() => expect(h.starts).toHaveLength(1));
+  expect(h.store.hasDownloaded(hash)).toBe(false);
+  h.files.get(1)!.state = 'complete';
+  await h.queue.changed(1);
+  expect(h.store.hasDownloaded(hash)).toBe(true);
+  const records = await session.get(await session.getKeys());
+  expect(JSON.stringify(records)).toContain(hash);
+  expect(JSON.stringify(records)).not.toContain('private');
+
+  const second = new Queue(openStores(session).forTab(8), h.effects);
+  const other = { ...target, tabId: 8 };
+  await second.begin(other, ['different-key'], 'sequential');
+  await wait(() => expect(second.status()?.duplicate).toEqual({
+    selection: 0, multiple: false, inProgress: false,
+  }));
+  expect(h.starts).toHaveLength(1);
+  expect(await second.decideDuplicates('old-batch', 0, true)).toBe(false);
+  expect(await second.decideDuplicates(second.status()!.id, 1, true)).toBe(false);
+  await answerDuplicates(second, false);
+  await wait(() => expect(second.status()).toBeNull());
+  expect(h.starts).toHaveLength(1);
+  expect(h.counts.at(-1)).toMatchObject({ saved: 0, skipped: 1, failed: 0 });
+
+  h.effects.resolve = async () => ({ kind: 'ready', width: 720, height: 600, url: url + '2' });
+  await second.begin(other, ['different-key'], 'parallel');
+  await wait(() => expect(h.starts).toHaveLength(2));
+  await second.cancel(second.status()!.id);
+  const fresh = openStore();
+  await fresh.load();
+  expect(fresh.hasDownloaded(hash)).toBe(false);
+});
+
+it.each(['sequential', 'parallel'] as const)('asks once and skips only duplicate URLs in a %s batch', async (mode) => {
+  const h = harness();
+  await h.queue.begin(target, ['A', 'B'], 'parallel');
+  await wait(() => expect(h.starts).toHaveLength(2));
+  await h.finish('A');
+  await h.finish('B');
+  const resolve = vi.spyOn(h.effects, 'resolve');
+  await h.queue.begin(target, ['A', 'new', 'B'], mode);
+  await wait(() => expect(h.queue.status()?.duplicate?.multiple).toBe(true));
+  const id = h.queue.status()!.id;
+  await answerDuplicates(h.queue, false);
+  expect(await h.queue.decideDuplicates(id, 0, true)).toBe(false);
+  await wait(() => expect(h.starts[2]?.key).toBe('new'));
+  await h.finish('new');
+  await wait(() => expect(h.queue.status()).toBeNull());
+  expect(resolve).toHaveBeenCalledTimes(3);
+  expect(h.starts).toHaveLength(3);
+  expect(h.outputs.get('A')).toBe('saved');
+  expect(h.outputs.get('B')).toBe('saved');
+  expect(h.counts.at(-1)).toMatchObject({ saved: 1, skipped: 2, failed: 0 });
+});
+
+it('recovers a pending question and the chosen answer without granting future clicks permission', async () => {
+  const session = sessionStorageMock();
+  const h = harness(openStore(session));
+  const options = { onDemand: true };
+  await h.queue.begin(target, ['A', 'B'], 'parallel', options);
+  await wait(() => expect(h.starts).toHaveLength(2));
+  await h.finish('A');
+  await h.finish('B');
+  await h.queue.begin(target, ['A', 'B'], 'sequential');
+  await wait(() => expect(h.queue.status()?.duplicate).toBeDefined());
+  const restored = new Queue(openStore(session), h.effects);
+  await restored.restore();
+  expect(restored.status()?.duplicate).toEqual(h.queue.status()?.duplicate);
+  expect(h.starts).toHaveLength(2);
+  await answerDuplicates(restored, true);
+  await wait(async () => expect((await h.store.load())?.entries[0].downloadId).toBe(3));
+  const resumed = new Queue(openStore(session), h.effects);
+  await resumed.restore();
+  h.files.get(3)!.state = 'complete';
+  await resumed.changed(3);
+  await wait(() => expect(h.starts[3]?.key).toBe('B'));
+  h.files.get(4)!.state = 'complete';
+  await resumed.changed(4);
+  expect(resumed.status()).toBeNull();
+
+  await resumed.begin(target, ['A'], 'parallel', options);
+  await answerDuplicates(resumed, true);
+  await wait(() => expect(h.starts).toHaveLength(5));
+  await resumed.begin(target, ['B'], 'parallel', options);
+  await answerDuplicates(resumed, false, 1);
+  h.files.get(5)!.state = 'complete';
+  await resumed.changed(5);
+  await wait(() => expect(resumed.status()).toBeNull());
+  expect(h.starts).toHaveLength(5);
+});
+
+it('never remembers failed, cancelled or invalid downloads', async () => {
+  const h = harness();
+  await h.queue.begin(target, ['A', 'B', 'C'], 'parallel');
+  await wait(() => expect(h.starts).toHaveLength(3));
+  const id = (key: string) => h.starts.find((start) => start.key === key)!.id;
+  await h.queue.changed(id('A'), { state: 'interrupted', error: 'NETWORK_FAILED' });
+  await h.queue.changed(id('B'), { state: 'complete', mime: 'text/html' });
+  await h.queue.cancel(h.queue.status()!.id);
+  await h.queue.begin(target, ['A', 'B', 'C'], 'parallel');
+  await wait(() => expect(h.starts).toHaveLength(6));
+  expect(h.queue.status()?.duplicate).toBeUndefined();
+  await h.queue.cancel(h.queue.status()!.id);
+});
+
+it('honors a pending decline after the other tab cancels and the worker restarts', async () => {
+  const session = sessionStorageMock();
+  const h = harness();
+  const tabs = new TabQueues(openStores(session), h.effects);
+  const first = await tabs.forTab(5);
+  const second = await tabs.forTab(6);
+  await first.begin(target, ['A'], 'parallel');
+  await wait(() => expect(h.starts).toHaveLength(1));
+  await second.begin({ ...target, tabId: 6 }, ['A'], 'parallel', { onDemand: true });
+  await wait(() => expect(second.status()?.duplicate?.inProgress).toBe(true));
+  const prompt = second.status()!;
+  expect(prompt.active).toBe(0);
+  await tabs.close(5);
+  const restored = new TabQueues(openStores(session), h.effects);
+  const resumed = await restored.forTab(6);
+  expect(resumed.status()).toEqual(prompt);
+  expect(await resumed.decideDuplicates(prompt.id, 0, false)).toBe(true);
+  await wait(() => expect(resumed.status()).toBeNull());
+  expect(h.starts).toHaveLength(1);
+  expect(await resumed.decideDuplicates(prompt.id, 0, true)).toBe(false);
 });
 
 it('appends on-demand picks without duplicating active images and restores the enlarged queue', async () => {
@@ -194,7 +333,9 @@ it('isolates simultaneous sequential orders, progress, wake-up cancellation and 
   await resumed.close(8);
   expect(await stores.tabIds()).toEqual([]);
   expect(h.files.get(h.starts[2].id)?.state).toBe('interrupted');
-  expect((await session.getKeys()).every((name) => name.startsWith('clock:'))).toBe(true);
+  const stored = await session.getKeys();
+  expect(stored.filter((name) => !name.startsWith('saved:'))).toEqual(['clock:userhandle']);
+  expect(stored.filter((name) => name.startsWith('saved:'))).toHaveLength(2);
   expect(h.batch(5).entries.map((entry) => entry.state)).toEqual(['saved', 'cancelled']);
 });
 
@@ -209,7 +350,9 @@ it('routes early filenames by Chrome ID when tabs start the same URL in opposite
   const start = vi.fn((_: string, name: string) => name.includes('/') ? startB.promise : startA.promise);
   h.effects.start = start;
   await first.begin(target, ['shared'], 'sequential');
+  await wait(() => expect(start).toHaveBeenCalledOnce());
   await second.begin({ ...target, tabId: 6 }, ['shared'], 'parallel', { handleFolder: true });
+  await answerDuplicates(second, true);
   await wait(() => expect(start).toHaveBeenCalledTimes(2));
   const url = 'https://photos.test/shared.jpg';
   const nameA = tabs.filename(32, url, 'image/png');
@@ -217,10 +360,10 @@ it('routes early filenames by Chrome ID when tabs start the same URL in opposite
   h.files.set(31, { id: 31, state: 'in_progress' });
   h.files.set(32, { id: 32, state: 'in_progress' });
   startB.resolve(31);
-  expect(await nameB).toMatch(/^UserHandle\/UserHandle \d{18}\.webp$/);
+  expect(await nameB).toMatch(/^UserHandle\/UserHandle \d{15}\.webp$/);
   expect(await tabs.filename(31, url, 'image/webp')).toBe(await nameB);
   startA.resolve(32);
-  expect(await nameA).toMatch(/^UserHandle \d{18}\.png$/);
+  expect(await nameA).toMatch(/^UserHandle \d{15}\.png$/);
   await tabs.cancel(5, first.status()!.id);
   expect(h.files.get(32)!.state).toBe('interrupted');
   expect(h.files.get(31)!.state).toBe('in_progress');
@@ -240,7 +383,9 @@ it('routes early completion and erasure by ID when two tabs resolve the same fil
   const start = vi.fn((_: string, name: string) => name.includes('/') ? b.promise : a.promise);
   h.effects.start = start;
   await first.begin(target, ['same'], 'parallel');
+  await wait(() => expect(start).toHaveBeenCalledOnce());
   await other.begin({ ...target, tabId: 6 }, ['same'], 'parallel', { handleFolder: true });
+  await answerDuplicates(other, true);
   await wait(() => expect(start).toHaveBeenCalledTimes(2));
   // Chrome's initial search snapshot can still show the earlier state.
   h.files.set(90, { id: 90, state: 'in_progress' });
@@ -370,14 +515,14 @@ it('recovers both queues and clocks within the session and starts fresh on brows
 it('formats local time and keeps names unique across ties, clock rollback and restarts', async () => {
   const session = sessionStorageMock();
   const store = openStore(session);
-  const start = new Date(2026, 0, 2, 3, 4, 5, 6).getTime();
+  const start = new Date(2006, 0, 2, 3, 4, 5, 998).getTime();
   const now = vi.spyOn(Date, 'now').mockReturnValue(start);
-  for (let i = 0; i < 10; i++) {
-    expect(await store.nextTimestamp('@UserHandle')).toBe('20260102030405006' + i);
-  }
+  expect(await store.nextTimestamp('@UserHandle')).toBe('060102030405998');
+  expect(await store.nextTimestamp('@UserHandle')).toBe('060102030405999');
+  expect(await store.nextTimestamp('@UserHandle')).toBe('060102030406000');
   now.mockReturnValue(start - 1000);
-  expect(await openStore(session).nextTimestamp('userhandle')).toBe('202601020304050070');
-  expect(await openStore(session).nextTimestamp('Other')).toBe('202601020304040060');
+  expect(await openStore(session).nextTimestamp('userhandle')).toBe('060102030406001');
+  expect(await openStore(session).nextTimestamp('Other')).toBe('060102030404998');
   expect(prefix('@NUL. ')).toBe('_NUL');
   expect(prefix('@a\\b/c\u0001.. ')).toBe('a_b_c_');
   expect(prefix('@...')).toBe('Images');
@@ -389,18 +534,18 @@ it('timestamps each sequential file when Chrome receives the response, including
   const now = vi.spyOn(Date, 'now').mockReturnValue(start);
   await h.queue.begin(target, ['A', 'B'], 'sequential', { bottomUp: false });
   await wait(() => expect(h.starts).toHaveLength(1));
-  expect(h.starts[0].name).toBe('UserHandle 202612161330000000.jpg');
+  expect(h.starts[0].name).toBe('UserHandle 261216133000000.jpg');
   now.mockReturnValue(start + 3123);
   expect(await h.queue.filename(1, 'https://photos.test/A.jpg', 'image/jpeg')).toBe(
-    'UserHandle 202612161330031230.jpg',
+    'UserHandle 261216133003123.jpg',
   );
   now.mockReturnValue(start + 3245);
   await h.finish('A');
   await wait(() => expect(h.starts).toHaveLength(2));
-  expect(h.starts[1].name).toBe('UserHandle 202612161330032450.jpg');
+  expect(h.starts[1].name).toBe('UserHandle 261216133003245.jpg');
   await h.finish('B');
   expect(h.batch().entries.map((entry) => entry.stem)).toEqual([
-    'UserHandle 202612161330031230', 'UserHandle 202612161330032450',
+    'UserHandle 261216133003123', 'UserHandle 261216133003245',
   ]);
 });
 
@@ -447,27 +592,70 @@ it('timestamps parallel downloads at dispatch and keeps the stamp when the MIME 
   await wait(() => expect(h.starts).toHaveLength(4));
   expect(h.starts.map((s) => s.key).sort()).toEqual(['A', 'B', 'C', 'E']);
   expect(h.starts.map((s) => s.name)).toEqual([
-    'UserHandle 202612161330000000.jpg',
-    'UserHandle 202612161330000001.jpg',
-    'UserHandle 202612161330000002.jpg',
-    'UserHandle 202612161330000003.jpg',
+    'UserHandle 261216133000000.jpg',
+    'UserHandle 261216133000001.jpg',
+    'UserHandle 261216133000002.jpg',
+    'UserHandle 261216133000003.jpg',
   ]);
   now.mockReturnValue(start + 2345);
   delayed.resolve(ready('D'));
   await wait(() => expect(h.starts).toHaveLength(5));
-  expect(h.starts[4].name).toBe('UserHandle 202612161330023450.jpg');
+  expect(h.starts[4].name).toBe('UserHandle 261216133002345.jpg');
   now.mockReturnValue(start + 3000);
   expect(await h.queue.filename(5, 'https://photos.test/D.jpg', 'image/png')).toBe(
-    'UserHandle 202612161330023450.png',
+    'UserHandle 261216133002345.png',
   );
   await h.finish('D');
   expect(h.peak()).toBe(5);
   await h.queue.cancel(h.queue.status()!.id);
 });
 
+it('names parallel X files by post author and advances ties only for the same handle', async () => {
+  const session = sessionStorageMock();
+  const h = harness(openStore(session));
+  const home = { ...target, source: { ...target.source, adapter: 'x', handle: 'X' } };
+  vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 2, 3, 4, 5, 678).getTime());
+  h.effects.resolve = async (_, entry) => ({
+    ...ready(entry.key),
+    author: ['@Sky', 'Hills', 'Sky', undefined][entry.position],
+  });
+  await h.queue.begin(home, ['A', 'B', 'C', 'D'], 'parallel', { onDemand: true });
+  await wait(() => expect(h.starts).toHaveLength(4));
+  expect(h.starts.map(({ name }) => name).sort()).toEqual([
+    'Hills 260102030405678.jpg',
+    'Images 260102030405678.jpg',
+    'Sky 260102030405678.jpg',
+    'Sky 260102030405679.jpg',
+  ]);
+  const hills = h.starts.find(({ key }) => key === 'B')!;
+  expect(await h.queue.filename(hills.id, 'https://photos.test/B.jpg', 'image/png')).toBe(
+    'Hills 260102030405678.png',
+  );
+  expect(await openStore(session).nextTimestamp('sky')).toBe('260102030405680');
+  await h.queue.cancel(h.queue.status()!.id);
+});
+
+it('keeps the X author for sequential response naming after a worker restart', async () => {
+  const session = sessionStorageMock();
+  const h = harness(openStore(session));
+  const source = { ...target.source, adapter: 'x', handle: 'ProfileOwner' };
+  const now = vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 2, 3, 4, 5, 120).getTime());
+  h.effects.resolve = async () => ({ ...ready('A'), author: '@Photo_Artist' });
+  await h.queue.begin({ ...target, source }, ['A'], 'sequential', { handleFolder: true });
+  await wait(async () => expect((await h.store.load())?.entries[0].downloadId).toBe(1));
+  expect(h.starts[0].name).toBe('Photo_Artist/Photo_Artist 260102030405120.jpg');
+  const resumed = new Queue(openStore(session), h.effects);
+  await resumed.restore();
+  now.mockReturnValue(new Date(2026, 0, 2, 3, 4, 6, 789).getTime());
+  expect(await resumed.filename(1, 'https://photos.test/A.jpg', 'image/webp')).toBe(
+    'Photo_Artist/Photo_Artist 260102030406789.webp',
+  );
+  await h.finish('A', resumed);
+});
+
 it('filters resolved dimensions, including both boundaries, and restores author folders', async () => {
   const h = harness();
-  const dimensions = [[299, 1200], [1200, 299], [300, 300], [500, 1200], [900, 700]];
+  const dimensions = [[499, 1200], [1200, 499], [500, 500], [500, 1200], [900, 700]];
   h.effects.resolve = async (_, entry) => {
     const [width, height] = dimensions[entry.position];
     return {
@@ -483,19 +671,19 @@ it('filters resolved dimensions, including both boundaries, and restores author 
   await h.queue.restore();
   await wait(() => expect(h.starts).toHaveLength(1));
   expect(h.queue.status()).toMatchObject({ active: 1, skipped: 2, failed: 0 });
-  expect(h.starts[0].name).toMatch(/^Artist_One\/UserHandle \d{18}\.jpg$/);
+  expect(h.starts[0].name).toMatch(/^Artist_One\/UserHandle \d{15}\.jpg$/);
   expect(await h.queue.filename(1, 'https://photos.test/C.jpg', 'image/png')).toMatch(
-    /^Artist_One\/UserHandle \d{18}\.png$/,
+    /^Artist_One\/UserHandle \d{15}\.png$/,
   );
   await h.finish('C');
   await wait(() => expect(h.starts).toHaveLength(2));
-  expect(h.starts[1].name).toMatch(/^_NUL\/UserHandle \d{18}\.jpg$/);
+  expect(h.starts[1].name).toMatch(/^_NUL\/UserHandle \d{15}\.jpg$/);
   await h.finish('D');
   await wait(() => expect(h.starts).toHaveLength(3));
-  expect(h.starts[2].name).toMatch(/^UserHandle\/UserHandle \d{18}\.jpg$/);
+  expect(h.starts[2].name).toMatch(/^UserHandle\/UserHandle \d{15}\.jpg$/);
   await h.finish('E');
   expect(h.counts.at(-1)).toMatchObject({ done: true, skipped: 2, saved: 3 });
-  expect(h.batch().entries[0].error).toContain('299 × 1200');
+  expect(h.batch().entries[0].error).toContain('499 × 1200');
 });
 
 it('refills individual slots out of order across restart and ignores duplicate completions', async () => {
@@ -543,7 +731,7 @@ it('waits for Chrome in sequential mode and uses the response format', async () 
   expect(h.queue.status()).toMatchObject({ active: 1, saved: 0 });
   h.files.get(1)!.mime = 'image/webp';
   expect(await h.queue.filename(1, 'https://photos.test/A.jpg', 'image/webp')).toMatch(
-    /^UserHandle \d+\.webp$/,
+    /^UserHandle \d{15}\.webp$/,
   );
   await h.finish('A');
   await wait(() => expect(h.starts.length).toBe(2));
@@ -724,6 +912,9 @@ it('keeps distinct Chrome IDs for entries sharing a URL when filename events arr
   h.effects.start = async (_, filename) => ids[starts.push(filename) - 1].promise;
   h.effects.search = async (id) => ({ id, state: 'in_progress', mime: 'image/jpeg' });
   await h.queue.begin(target, ['A', 'B'], 'parallel');
+  await wait(() => expect(h.queue.status()?.duplicate).toMatchObject({ inProgress: true, multiple: true }));
+  expect(starts).toHaveLength(1);
+  await answerDuplicates(h.queue, true);
   await wait(() => expect(starts).toHaveLength(2));
   const names = await Promise.all([h.queue.filename(22, url, 'image/jpeg'), h.queue.filename(21, url, 'image/jpeg')]);
   expect(new Set(names)).toEqual(new Set(starts));
@@ -872,6 +1063,7 @@ it('cancels pending resolutions, active transfers and late starts, then allows a
   h.effects.start = start;
   h.effects.search = async (id) => ({ id, state: 'complete' });
   await h.queue.begin(target, keys, 'parallel');
+  await answerDuplicates(h.queue, true);
   await wait(() => expect(h.queue.status()).toBeNull());
   expect(h.starts).toHaveLength(25);
 });
@@ -1184,6 +1376,10 @@ it('saves 5,000 unique parallel names under a frozen clock with bounded work and
   expect(entries.every((entry) => entry.state === 'saved' && names.has(entry.stem + '.jpg'))).toBe(true);
   expect(new Set(entries.map((entry) => entry.downloadId)).size).toBe(5000);
   now.mockReturnValue(0);
-  expect(await openStore(session).nextTimestamp(target.source.handle)).toBe('202601020304055000');
-  expect(await session.getKeys()).toEqual(['clock:userhandle']);
+  expect(await openStore(session).nextTimestamp(target.source.handle)).toBe('260102030410000');
+  const keys = await session.getKeys();
+  const buckets = keys.filter((key) => key.startsWith('saved:'));
+  expect(keys.filter((key) => !key.startsWith('saved:'))).toEqual(['clock:userhandle']);
+  expect(buckets.length).toBeLessThanOrEqual(256);
+  expect(Object.values(await session.get(buckets)).flat()).toHaveLength(5000);
 }, 20000);

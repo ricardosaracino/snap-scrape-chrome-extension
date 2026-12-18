@@ -2,10 +2,13 @@ import { xHosts } from '../adapters/x-grid';
 import { xPreviewSources } from '../adapters/x-media';
 import { Gallery } from '../gallery';
 import {
+  feedOffset,
   isSmall,
   minImageSize,
-  type FeedUpdate,
+  type Feed,
+  type FeedPosition,
   type GalleryAction,
+  type GalleryPosition,
   type Group,
   type Item,
   type Result,
@@ -25,7 +28,7 @@ const svg = 'http://www.w3.org/2000/svg';
 
 const gap = 8;
 
-const defaultSize = 128;
+const defaultSize = 160;
 
 const sizeStep = 32;
 
@@ -58,16 +61,26 @@ function status(tile: HTMLElement, { result, reason }: Item) {
   existing?.remove();
 
   if (result) {
+    const badge = document.createElement('span');
+
     const icon = document.createElementNS(svg, 'svg');
 
     const use = document.createElementNS(svg, 'use');
 
     use.setAttribute('href', '#' + result);
-    icon.classList.add('result', result);
-    icon.setAttribute('role', 'img');
-    icon.setAttribute('aria-label', description);
+    icon.setAttribute('aria-hidden', 'true');
     icon.append(use);
-    tile.append(icon);
+
+    badge.classList.add('result', result);
+    badge.setAttribute('role', 'img');
+    badge.ariaLabel = description;
+    badge.append(icon);
+
+    if (result === 'saved') {
+      badge.append(labels.saved);
+    }
+
+    tile.append(badge);
   }
 }
 
@@ -105,13 +118,27 @@ export class Grid {
 
   private canScrollFeed = false;
 
+  private scrollSync = document.querySelector<HTMLButtonElement>('#scroll-sync')!;
+
+  private canOpenPhoto = false;
+
+  private activePhoto?: string;
+
+  private photoTemplate = document.querySelector<HTMLTemplateElement>('#photo-template')!;
+
   private nextFeedScroll = 0;
+
+  private syncTimer?: number;
+
+  private restoringFocus = false;
 
   private lastScrollTop = 0;
 
   private downloading = false;
 
   private rows: Row[] = [];
+
+  private postTops = new Map<string, number>();
 
   private mounted = new Map<number, HTMLElement>();
 
@@ -131,7 +158,7 @@ export class Grid {
 
   private preview?: Preview;
 
-  private cancelDrag: () => void;
+  private readonly cancelDrag: () => void;
 
   private columns = 1;
 
@@ -181,12 +208,25 @@ export class Grid {
 
     this.bindScrollControls();
 
+    this.canvas.addEventListener('focusin', (event) => {
+
+      if (
+        !this.restoringFocus &&
+        event.target instanceof HTMLElement &&
+        event.target.matches(':focus-visible')
+      ) {
+        this.followPhoto('focus');
+      }
+    });
+
     this.viewport.addEventListener('scroll', () => {
 
       const top = this.viewport.scrollTop;
 
-      if (top > this.lastScrollTop) {
-        this.scrollFeed(2 * this.step);
+      const delta = top - this.lastScrollTop;
+
+      if (delta) {
+        window.clearTimeout(this.syncTimer);
       }
 
       this.lastScrollTop = top;
@@ -194,7 +234,9 @@ export class Grid {
       const anchor = this.anchor();
 
       if (anchor) {
-        this.send({ type: 'scroll', anchor });
+        const position = delta && this.canFollow ? this.feedPosition(delta) : undefined;
+
+        this.send({ type: 'scroll', anchor, position });
       }
 
       if (!this.frame) {
@@ -214,24 +256,177 @@ export class Grid {
     return this.size + gap;
   }
 
-  private scrollFeed(margin = 1) {
+  private get syncActive() {
 
-    const now = performance.now();
+    return !this.scrollSync.hidden && this.scrollSync.ariaPressed === 'true';
+  }
 
-    if (!this.canScrollFeed || this.scanning || this.preview || now < this.nextFeedScroll) {
+  private get canFollow() {
+
+    return this.syncActive && !this.preview;
+  }
+
+  setScrollSync(enabled: boolean) {
+
+    this.scrollSync.ariaPressed = String(enabled);
+    this.scrollSync.title = enabled ? 'Disable scroll sync' : 'Enable scroll sync';
+
+    this.updateScrollSync();
+    this.updateMessage();
+  }
+
+  private updateScrollSync() {
+
+    window.clearTimeout(this.syncTimer);
+
+    this.nextFeedScroll = 0;
+
+    this.scrollSync.hidden = !this.canScrollFeed || !!this.activePhoto || this.scanning;
+
+    this.send({ type: 'scrollSync', enabled: this.syncActive });
+  }
+
+  private rowPosition(top: number, column: number): FeedPosition | undefined {
+
+    const index = this.first(top);
+
+    const row = this.rows[index];
+
+    const from = row?.images?.at(column)?.post;
+
+    if (!from) {
       return;
     }
 
+    return {
+      from,
+      to: this.rows[index + 1]?.images?.at(column)?.post ?? from,
+      progress: Math.max(0, Math.min(1, (top - row.top) / this.step)),
+    };
+  }
+
+  private feedPosition(delta: number): GalleryPosition | undefined {
+
     const { scrollTop, scrollHeight, clientHeight } = this.viewport;
 
-    if (clientHeight && scrollHeight - clientHeight - scrollTop <= margin) {
+    const travel = clientHeight - this.size;
+
+    const top = this.rowPosition(scrollTop + Math.min(0, travel / 2), 0);
+
+    const bottom = this.rowPosition(scrollTop + Math.max(travel, travel / 2), -1);
+
+    if (!top || !bottom) {
+      return;
+    }
+
+    // Shift between edges over a viewport of scrolling. Shorten the transition
+    // near either end so we can still reach the first and last photos.
+    const limit = scrollHeight - clientHeight;
+
+    const previous = scrollTop - delta;
+
+    const span = Math.max(this.step, Math.min(travel, previous, limit - previous));
+
+    const remaining = delta > 0 ? limit - previous : previous;
+
+    return { top, bottom, shift: delta / Math.max(1, Math.min(span, remaining)) };
+  }
+
+  followFeed(position: FeedPosition) {
+
+    if (!this.canFollow || this.viewport.scrollTop !== this.lastScrollTop) {
+      return;
+    }
+
+    window.clearTimeout(this.syncTimer);
+
+    const top = feedOffset(position, this.postTops);
+
+    if (top !== undefined) {
+      this.setScrollTop(top - (this.viewport.clientHeight - this.size) / 2);
+    }
+  }
+
+  private setScrollTop(top: number) {
+
+    this.viewport.scrollTop = top;
+
+    // Save the clamped offset so the scroll event records the anchor without moving X again.
+    this.lastScrollTop = this.viewport.scrollTop;
+  }
+
+  private followPhoto(trigger: 'hover' | 'focus') {
+
+    if (!this.canFollow) {
+      return;
+    }
+
+    // A deliberate hover or keyboard focus can override the scrolling position.
+    window.clearTimeout(this.syncTimer);
+
+    this.syncTimer = window.setTimeout(() => {
+
+      if (!this.canFollow) {
+        return;
+      }
+
+      const selector = trigger === 'focus' ? '.photo:focus-within .tile' : '.photo:hover .tile';
+
+      const key = this.canvas.querySelector<HTMLElement>(selector)?.dataset.key;
+
+      if (key) {
+        this.send({ type: 'syncPhoto', key });
+      }
+    }, 100);
+  }
+
+  private nearEnd() {
+
+    const { scrollTop, scrollHeight, clientHeight } = this.viewport;
+
+    return clientHeight > 0 && scrollHeight - clientHeight - scrollTop <= 1;
+  }
+
+  private scrollFeed() {
+
+    const now = performance.now();
+
+    if (!this.canFollow) {
+      return;
+    }
+
+    window.clearTimeout(this.syncTimer);
+
+    if (now >= this.nextFeedScroll) {
       // Give the page time to render and the scanner time to collect each screen of posts.
-      this.nextFeedScroll = now + 350;
-      this.send({ type: 'scrollFeed' });
+      this.nextFeedScroll = now + 180;
+      this.send({ type: 'scrollFeed', lastPost: this.visible.at(-1)?.post });
     }
   }
 
   private bindScrollControls() {
+
+    let wheelPoint: { x: number; y: number } | undefined;
+
+    this.viewport.addEventListener('pointerleave', () => {
+
+      wheelPoint = undefined;
+    });
+
+    this.canvas.addEventListener('pointermove', (event) => {
+
+      // Tiny movements while using the wheel shouldn't recenter X on the cursor.
+      if (
+        event.buttons ||
+        (wheelPoint && Math.hypot(event.clientX - wheelPoint.x, event.clientY - wheelPoint.y) < 6)
+      ) {
+        return;
+      }
+
+      wheelPoint = undefined;
+
+      this.followPhoto('hover');
+    });
 
     this.smaller.onclick = () => this.resize(Math.floor((this.size - 1) / sizeStep) * sizeStep);
 
@@ -262,6 +457,7 @@ export class Grid {
 
       if (
         plain(event) &&
+        this.nearEnd() &&
         (['ArrowDown', 'PageDown', 'End'].includes(event.key) ||
           (event.key === ' ' && event.target === this.viewport))
       ) {
@@ -275,7 +471,12 @@ export class Grid {
 
         const delta = event.deltaY;
 
-        if (plain(event) && !event.buttons && delta > Math.abs(event.deltaX)) {
+        if (delta) {
+          wheelPoint = { x: event.clientX, y: event.clientY };
+          window.clearTimeout(this.syncTimer);
+        }
+
+        if (plain(event) && !event.buttons && delta > Math.abs(event.deltaX) && this.nearEnd()) {
           this.scrollFeed();
         }
 
@@ -394,12 +595,16 @@ export class Grid {
 
     this.scanning = true;
 
+    this.scrollSync.hidden = true;
+
     this.autoSelect.disabled = true;
 
     this.updateLoading();
   }
 
   clear(message: string, scanning = false) {
+
+    window.clearTimeout(this.syncTimer);
 
     this.hideToast();
 
@@ -409,6 +614,11 @@ export class Grid {
 
     this.scanning = scanning;
     this.canScrollFeed = false;
+
+    this.scrollSync.hidden = true;
+
+    this.canOpenPhoto = false;
+    this.activePhoto = undefined;
     this.data = new Gallery();
 
     this.autoSelect.disabled = true;
@@ -418,7 +628,7 @@ export class Grid {
     this.layout();
   }
 
-  feed(update: Extract<FeedUpdate, { type: 'feed' }>, newFeed: boolean) {
+  feed(update: Feed, newFeed: boolean) {
 
     if (update.reset) {
       this.hideToast();
@@ -428,15 +638,24 @@ export class Grid {
     }
 
     if (newFeed) {
-      this.nextFeedScroll = 0;
       this.grouped = !xHosts.includes(new URL(update.source.url).hostname);
       this.previewSources = update.source.adapter === 'x' ? xPreviewSources : undefined;
       this.selectionAnchor = undefined;
       this.picks?.clear();
     }
 
-    this.canScrollFeed = update.canScrollFeed;
+    this.canOpenPhoto = update.canOpenPhoto;
     this.notice = update.message;
+
+    if (
+      update.reset ||
+      this.canScrollFeed !== update.canScrollFeed ||
+      this.activePhoto !== update.activePhoto
+    ) {
+      this.canScrollFeed = update.canScrollFeed;
+      this.activePhoto = update.activePhoto;
+      this.updateScrollSync();
+    }
 
     this.autoSelect.disabled = !!this.picks;
 
@@ -451,6 +670,21 @@ export class Grid {
     this.data.order = update.order;
 
     this.layout(newFeed, update.anchor);
+  }
+
+  setActivePhoto(key?: string) {
+
+    const previous = this.activePhoto;
+
+    this.activePhoto = key;
+
+    this.updateScrollSync();
+
+    for (const id of [previous, key]) {
+      if (id) {
+        this.updatePhotoButton(id);
+      }
+    }
   }
 
   result({ key, result, reason }: ResultUpdate) {
@@ -729,7 +963,10 @@ export class Grid {
     this.rows = [];
     this.visible = [];
 
-    let top = 0;
+    this.postTops.clear();
+
+    // Keep the first row's result badges clear of the floating toolbar.
+    let top = this.canOpenPhoto ? 48 : 0;
     let restore = reset ? 0 : this.viewport.scrollTop;
 
     for (const id of this.data.order) {
@@ -765,16 +1002,16 @@ export class Grid {
           restore = row.top + Math.min(anchor.offset, this.step - 1);
         }
 
+        if (this.canScrollFeed && item === group.images[0]) {
+          this.postTops.set(id, row.top);
+        }
+
         row.images.push(item);
         this.visible.push(item);
       }
     }
 
-    this.message.textContent =
-      this.notice ||
-      (this.data.items.size && !this.visible.length
-        ? `No images at least ${minImageSize} px wide and tall. Turn off “Ignore small images” in Settings to see all images.`
-        : '');
+    this.updateMessage();
 
     this.canvas.style.setProperty('--columns', String(this.columns));
 
@@ -782,10 +1019,7 @@ export class Grid {
 
     this.canvas.style.height = top + 'px';
 
-    this.viewport.scrollTop = restore;
-
-    // Restoring an anchor after a resize, refresh or feed update isn't a scroll request.
-    this.lastScrollTop = this.viewport.scrollTop;
+    this.setScrollTop(restore);
 
     this.canvas.replaceChildren();
 
@@ -797,9 +1031,26 @@ export class Grid {
     this.render();
 
     if (focus && !reset) {
+      this.restoringFocus = true;
       Array.from(this.canvas.querySelectorAll<HTMLElement>('[data-key]'))
         .find((el) => el.dataset.key === focus)
         ?.focus({ preventScroll: true });
+      this.restoringFocus = false;
+    }
+  }
+
+  private updateMessage() {
+
+    if (this.notice) {
+      this.message.textContent = this.notice;
+    } else if (!this.data.items.size) {
+      this.message.textContent = this.syncActive
+        ? 'No accessible images yet. Scroll down here to load more posts or refresh.'
+        : 'No accessible images yet. Scroll the page or refresh.';
+    } else {
+      this.message.textContent = this.visible.length
+        ? ''
+        : `No images at least ${minImageSize} px wide and tall. Turn off “Ignore small images” in Settings to see all images.`;
     }
   }
 
@@ -982,7 +1233,47 @@ export class Grid {
 
     this.tiles.set(item.key, tile);
 
-    return tile;
+    if (!this.canOpenPhoto) {
+      return tile;
+    }
+
+    // The viewer button is separate from the selection and download button.
+    const photo = document.importNode(this.photoTemplate.content.firstElementChild!, true);
+
+    const button = photo.querySelector('button')!;
+
+    button.dataset.key = 'open:' + item.key;
+    button.dataset.number = String(index + 1);
+
+    button.onclick = () => {
+
+      window.clearTimeout(this.syncTimer);
+
+      this.hideToast();
+      this.send({
+        type: this.activePhoto === item.key ? 'closePhoto' : 'openPhoto',
+        key: item.key,
+      });
+    };
+
+    photo.prepend(tile);
+
+    this.updatePhotoButton(item.key);
+
+    return photo;
+  }
+
+  private updatePhotoButton(key: string) {
+
+    const button = this.tiles.get(key)?.nextElementSibling;
+
+    if (button instanceof HTMLButtonElement) {
+      const active = key === this.activePhoto;
+
+      button.classList.toggle('close-photo', active);
+      button.title = active ? 'Close photo on X' : 'Open on X';
+      button.ariaLabel = `${active ? 'Close' : 'Open'} image ${button.dataset.number} on X`;
+    }
   }
 
   private update() {
@@ -995,9 +1286,9 @@ export class Grid {
   private updateRow({ images, group }: Row, node: HTMLElement) {
 
     if (images) {
-      images.forEach((item, i) => {
+      images.forEach((item) => {
 
-        const tile = node.children[i];
+        const tile = this.tiles.get(item.key)!;
 
         const selected = String(this.pressed(item));
 

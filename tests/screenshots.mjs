@@ -69,6 +69,12 @@ async function capture(context) {
   if (!native) {
     await panel.size(panelWidth, height);
   }
+  // Include the 320 px photos in the sample albums.
+  await until(() => panel.inspect('!!document.querySelector("#ignore-small:enabled:checked")'),
+    'default size filter');
+  // Fit all five columns of the sample albums at 128 px.
+  await panel.click('#smaller');
+  await panel.toggleOptions('#ignore-small');
   await panel.count(0, total);
   await until(() => panel.inspect(`getComputedStyle(document.querySelector('#loading')).display === 'none' &&
     document.querySelectorAll('.tile').length === ${total} &&
