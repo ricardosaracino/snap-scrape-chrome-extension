@@ -1,4 +1,11 @@
-import { imageUrl, type Group, type Item, type Post, type Selection } from './model';
+import {
+  imageUrl,
+  type Group,
+  type Item,
+  type Post,
+  type ResultUpdate,
+  type Selection,
+} from './model';
 
 export class Gallery {
 
@@ -109,15 +116,34 @@ export class Gallery {
       return;
     }
 
-    if (!post && !selected) {
-      this.autoSelect = false;
-    }
-
     const items = post ? (this.groups.get(post)?.images ?? []) : this.items.values();
 
     for (const item of items) {
       item.selected = selected;
     }
+  }
+
+  applyResult({ key, result, reason, onDemand }: ResultUpdate) {
+
+    const item = this.items.get(key);
+
+    if (!item || (item.result === result && item.reason === reason)) {
+      return;
+    }
+
+    const previous = item.result;
+
+    // A click-to-save transfer can finish after the user starts a new batch selection.
+    const deselected = !onDemand && result === 'saved' && item.selected;
+
+    if (deselected) {
+      item.selected = false;
+    }
+
+    item.result = result;
+    item.reason = reason;
+
+    return { item, previous, deselected };
   }
 
   selection() {

@@ -36,9 +36,11 @@ const minSize = 64;
 
 const heading = 34;
 
-type Row =
-  | { top: number; group: Group; images?: never }
-  | { top: number; group?: never; images: Item[]; start: number };
+const toolbarClearance = 48;
+
+type PostRow = { top: number; group: Group; images?: never };
+
+type Row = PostRow | { top: number; group?: never; images: Item[]; start: number; post?: PostRow };
 
 interface Preview {
   mode: DragMode;
@@ -109,6 +111,10 @@ export class Grid {
   private viewport = document.querySelector<HTMLElement>('#viewport')!;
 
   private canvas = document.querySelector<HTMLElement>('#rows')!;
+
+  private stickyPost = document.querySelector<HTMLElement>('#sticky-post')!;
+
+  private stickyRow?: PostRow;
 
   private message = document.querySelector<HTMLElement>('#message')!;
 
@@ -246,7 +252,17 @@ export class Grid {
       }
     });
 
-    new ResizeObserver(() => this.resize()).observe(this.viewport);
+    const actions = document.querySelector<HTMLElement>('.actions')!;
+
+    const observer = new ResizeObserver(() => {
+
+      this.canvas.style.setProperty('--actions-left', actions.offsetLeft + 'px');
+
+      this.resize();
+    });
+
+    observer.observe(this.viewport);
+    observer.observe(actions);
   }
 
   private get step() {
@@ -570,6 +586,7 @@ export class Grid {
     this.autoSelect.disabled = enabled || this.scanning;
 
     this.recount();
+    this.renderStickyPost(this.viewport.scrollTop - this.canvas.offsetTop);
     this.update();
   }
 
@@ -697,35 +714,46 @@ export class Grid {
     }
   }
 
-  result({ key, result, reason }: ResultUpdate) {
+  result(update: ResultUpdate) {
 
-    const item = this.data.items.get(key);
+    const change = this.data.applyResult(update);
 
-    if (item) {
-      if (!this.hidden(item) && item.result !== result) {
-        this.countResult(item.result, -1);
-        this.countResult(result, 1);
-        this.enable();
-      }
+    if (!change) {
+      return;
+    }
 
-      item.result = result;
-      item.reason = reason;
+    const { item, previous, deselected } = change;
 
-      const tile = this.tiles.get(key);
+    if (deselected && this.selectionAnchor === item.key) {
+      this.selectionAnchor = undefined;
+    }
 
-      if (tile) {
-        status(tile, item);
-      }
+    if (this.hidden(item)) {
+      return;
+    }
+
+    if (deselected && !this.picks) {
+      this.counts.selected--;
+      this.canvas.dataset.selected = String(this.counts.selected);
+      this.update();
+    }
+
+    if (previous !== item.result) {
+      this.countResult(previous, -1);
+      this.countResult(item.result, 1);
+      this.enable();
+    }
+
+    const tile = this.tiles.get(item.key);
+
+    if (tile) {
+      status(tile, item);
     }
   }
 
   selectAll(selected: boolean) {
 
     this.select({ type: 'select', selected });
-
-    if (!selected && !this.picks) {
-      this.notify('New images will not be selected.');
-    }
   }
 
   notify(message: string) {
@@ -976,7 +1004,7 @@ export class Grid {
     this.postTops.clear();
 
     // Keep the first row's result badges clear of the floating toolbar.
-    let top = this.canOpenPhoto ? 48 : 0;
+    let top = this.canOpenPhoto ? toolbarClearance : 0;
     let restore = reset ? 0 : this.viewport.scrollTop;
 
     for (const id of this.data.order) {
@@ -990,12 +1018,14 @@ export class Grid {
         continue;
       }
 
-      if (this.grouped) {
+      const post = this.grouped ? { top, group } : undefined;
+
+      if (post) {
         if (anchor?.post === id && !key) {
           restore = top + anchor.offset;
         }
 
-        this.rows.push({ top, group });
+        this.rows.push(post);
         top += heading;
       }
 
@@ -1003,7 +1033,7 @@ export class Grid {
         let row = this.rows.at(-1);
 
         if (!row?.images || row.images.length === this.columns) {
-          row = { top, images: [], start: this.visible.length };
+          row = { top, images: [], start: this.visible.length, post };
           this.rows.push(row);
           top += this.step;
         }
@@ -1042,7 +1072,7 @@ export class Grid {
 
     if (focus && !reset) {
       this.restoringFocus = true;
-      Array.from(this.canvas.querySelectorAll<HTMLElement>('[data-key]'))
+      Array.from(this.viewport.querySelectorAll<HTMLElement>('[data-key]'))
         .find((el) => el.dataset.key === focus)
         ?.focus({ preventScroll: true });
       this.restoringFocus = false;
@@ -1082,11 +1112,43 @@ export class Grid {
     return low;
   }
 
+  private renderStickyPost(top: number) {
+
+    const index = this.first(top);
+
+    const row = this.rows[index];
+
+    const next = this.rows[index + 1];
+
+    // A photo row starts exactly where its heading ends. Release the overlay
+    // before the next heading reaches it, even if the original row was unmounted.
+    const approaching = next?.group && next.top < top + toolbarClearance;
+
+    const post = !this.picks && row?.images && !approaching ? row.post : undefined;
+
+    if (post === this.stickyRow) {
+      return;
+    }
+
+    this.stickyRow = post;
+
+    this.stickyPost.replaceChildren();
+
+    if (post) {
+      this.title(this.stickyPost, post.group);
+      this.updateRow(post, this.stickyPost);
+    }
+  }
+
   private render() {
 
-    const start = this.first(this.viewport.scrollTop - 2 * this.step);
+    const top = this.viewport.scrollTop - this.canvas.offsetTop;
 
-    const end = this.first(this.viewport.scrollTop + this.viewport.clientHeight + 2 * this.step);
+    const start = this.first(top - 2 * this.step);
+
+    const end = this.first(top + this.viewport.clientHeight + 2 * this.step);
+
+    this.renderStickyPost(top);
 
     let before: HTMLElement | null = null;
 
@@ -1106,11 +1168,11 @@ export class Grid {
     }
 
     for (let index = end; index >= start && this.rows.length; index--) {
+      const row = this.rows[index];
+
       let node = this.mounted.get(index);
 
       if (!node) {
-        const row = this.rows[index];
-
         node = document.createElement('div');
         node.classList.add('row', row.images ? 'tiles' : 'post');
         node.style.top = row.top + 'px';
@@ -1126,6 +1188,13 @@ export class Grid {
         this.updateRow(row, node);
         this.canvas.insertBefore(node, before);
         this.mounted.set(index, node);
+      }
+
+      if (row.group) {
+        node.classList.toggle(
+          'under-controls',
+          row.top < top + toolbarClearance && row.top + heading > top,
+        );
       }
 
       before = node;
@@ -1287,6 +1356,10 @@ export class Grid {
   }
 
   private update() {
+
+    if (this.stickyRow) {
+      this.updateRow(this.stickyRow, this.stickyPost);
+    }
 
     for (const [index, node] of this.mounted) {
       this.updateRow(this.rows[index], node);

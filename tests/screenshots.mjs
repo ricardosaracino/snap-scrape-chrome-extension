@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
+import console from 'node:console';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -174,7 +175,7 @@ async function capture(context) {
   await until(() => panel.inspect(`document.querySelectorAll('.saved').length === 7 &&
     !document.querySelector('dialog[open]')`), 'seven completed downloads', 20000);
   await panel.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
-  assert.equal(await panel.summary(), '7 selected · 7 saved · 0 failed');
+  assert.equal(await panel.summary(), '0 selected · 7 saved · 0 failed');
   assert.equal((await readdir(join(downloads, 'Ridgeline'))).length, 7);
   await snapshot('04-saved');
 }
@@ -195,6 +196,8 @@ async function storeArtwork() {
     }
     console.log(`Store screenshots ready in release/screenshots (${screenshots.size} JPEGs, 1280 × 800)`);
 
+    // Leave the last PNG document before setting the icon preview's HTML.
+    await page.goto('about:blank');
     await page.setViewportSize({ width: 128, height: 128 });
     const icon = await readFile('src/icons/icon96.png', 'base64');
     await page.setContent(`<!doctype html><body style="margin:16px">

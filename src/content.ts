@@ -476,16 +476,11 @@ function install() {
             ? session
             : [...sessions.values()].find((entry) => entry.id === request.session);
 
-        const item = owner?.gallery.items.get(request.key);
+        // Keep the batch selection current even when its panel is closed.
+        const change = owner?.gallery.applyResult(request);
 
-        // Most first attempts have no previous result to clear in the panel.
-        if (item && (item.result !== request.result || item.reason !== request.reason)) {
-          item.result = request.result;
-          item.reason = request.reason;
-
-          if (owner === session) {
-            publish(request);
-          }
+        if (change && owner === session) {
+          publish(request);
         }
 
         reply(true);

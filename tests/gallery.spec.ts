@@ -71,24 +71,25 @@ it('only applies changes to automatic selection to images discovered afterward',
     .toEqual(['A1', 'B1', 'B2', 'A4', 'C1', 'C2']);
 });
 
-it('turns off automatic selection only when deselecting the whole feed', () => {
-  const gallery = new Gallery();
-  gallery.autoSelect = true;
-  gallery.merge([post('A', 2)]);
-  gallery.select({ type: 'select', post: 'A', selected: false });
-  expect(gallery.autoSelect).toBe(true);
-  gallery.select({ type: 'select', selected: true });
-  gallery.select({ type: 'select', selected: false });
-  gallery.merge([post('A', 3)]);
-  expect(gallery.autoSelect).toBe(false);
-  expect(gallery.selection()).toEqual([]);
+it.each([true, false])(
+  'keeps Select new images set to %s when clearing a post or the whole feed',
+  (enabled) => {
+    const gallery = new Gallery();
+    gallery.autoSelect = enabled;
+    gallery.merge([post('A', 2)]);
+    gallery.select({ type: 'select', selected: true });
+    gallery.select({ type: 'select', post: 'A', selected: false });
+    expect(gallery.autoSelect).toBe(enabled);
+    gallery.select({ type: 'select', selected: true });
+    gallery.select({ type: 'select', selected: false });
+    expect(gallery.autoSelect).toBe(enabled);
+    expect(gallery.selection()).toEqual([]);
 
-  gallery.select({ type: 'select', selected: true });
-  gallery.merge([post('B', 2)]);
-  expect(gallery.autoSelect).toBe(false);
-  expect(gallery.selection()).toHaveLength(3);
-  expect(gallery.groups.get('B')!.images.every((item) => !item.selected)).toBe(true);
-});
+    gallery.merge([post('A', 3), post('B', 2)]);
+    const selected = gallery.selection().map((key) => gallery.items.get(key)!.id);
+    expect(selected).toEqual(enabled ? ['A3', 'B1', 'B2'] : []);
+  },
+);
 
 it('freezes 47 of 50 and appends ten selected images only to the gallery', () => {
   const gallery = new Gallery();
@@ -100,6 +101,38 @@ it('freezes 47 of 50 and appends ten selected images only to the gallery', () =>
   expect(frozen).toHaveLength(47);
   expect(gallery.selection()).toHaveLength(57);
   expect(gallery.items.size).toBe(60);
+});
+
+it('clears only successful batch items and keeps new selections through a rescan', () => {
+  const gallery = new Gallery();
+  gallery.autoSelect = true;
+  gallery.merge([post('A', 4)]);
+  const [saved, failed, skipped, pending] = gallery.selection();
+  const update = { type: 'result', session: 'feed' } as const;
+  gallery.applyResult({ ...update, key: failed, result: 'failed' });
+  gallery.applyResult({ ...update, key: skipped, result: 'skipped' });
+  gallery.merge([post('A', 5)]);
+  const added = gallery.selection()[4];
+  gallery.applyResult({ ...update, key: saved, result: 'saved' });
+  gallery.merge([post('A', 5)]);
+  expect(gallery.selection()).toEqual([failed, skipped, pending, added]);
+  expect(gallery.items.get(saved)).toMatchObject({ selected: false, result: 'saved' });
+  expect(gallery.autoSelect).toBe(true);
+
+  gallery.applyResult({ ...update, key: failed, result: 'saved' });
+  expect(gallery.selection()).toEqual([skipped, pending, added]);
+  gallery.select({ type: 'select', keys: [saved], selected: true });
+  gallery.applyResult({ ...update, key: saved, result: 'saved' });
+  expect(gallery.selection()).toEqual([saved, skipped, pending, added]);
+});
+
+it('keeps a batch selection when an earlier on-demand download completes', () => {
+  const gallery = new Gallery();
+  gallery.merge([post('A', 1)]);
+  gallery.select({ type: 'select', selected: true });
+  const [key] = gallery.selection();
+  gallery.applyResult({ type: 'result', session: 'feed', key, onDemand: true, result: 'saved' });
+  expect(gallery.items.get(key)).toMatchObject({ selected: true, result: 'saved' });
 });
 
 it('inserts a newly discovered neighbor ahead of unmounted later posts', () => {

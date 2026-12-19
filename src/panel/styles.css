@@ -1,7 +1,8 @@
 @import './base.css';
 
 body {
-  --download-height: 44px;
+  --gallery-border: 1px solid rgb(255 255 255 / 13%);
+  --download-height: 40px;
   --download-bottom: 10px;
   height: 100dvh;
   display: grid;
@@ -84,41 +85,78 @@ header .heading {
   display: flex;
   align-items: flex-start;
   justify-content: flex-end;
-  /* Overlay the post title without pushing the grid down. */
+  gap: var(--toolbar-gap);
+  /* Neither overlay takes up space in the scrolling gallery. */
   height: 0;
-  padding-right: 24px;
+  padding-inline: 14px 24px;
   pointer-events: none;
 }
 
 .actions {
-  display: flex;
-  align-items: center;
+  flex: none;
   gap: 4px;
   padding: 4px 8px;
+  color: var(--primary);
+}
+
+#sticky-post {
+  min-width: 0;
+  margin-right: auto;
+}
+
+#sticky-post:empty {
+  display: none;
+}
+
+#sticky-post label {
+  height: 40px;
+  gap: 8px;
+  padding-inline: 13px 14px;
+  font-size: 15px;
+}
+
+#sticky-post label:hover {
+  background: var(--surface);
+}
+
+#sticky-post label,
+.actions {
+  display: flex;
+  align-items: center;
+  background: rgb(0 0 0 / 85%);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 2px 6px #0004;
   pointer-events: auto;
 }
 
+#sticky-post label,
 .actions,
 #download {
+  border: var(--gallery-border);
   border-radius: 999px;
-  background: #000000cc;
-  color: var(--primary);
 }
 
 .tools {
   display: flex;
   align-items: center;
   gap: inherit;
-  font-size: 15px;
-  font-weight: 600;
-  white-space: nowrap;
+}
+
+.tools button {
+  width: 32px;
+  padding: 4px;
+}
+
+.tools svg {
+  width: 22px;
+  height: 22px;
 }
 
 .divider {
   flex: none;
   width: 1px;
-  height: 20px;
-  background: var(--secondary);
+  height: 18px;
+  background: #73737a;
 }
 
 button {
@@ -320,14 +358,18 @@ body:has(#options-menu:popover-open) #options {
 }
 
 #viewport {
+  --toolbar-gap: 16px;
   position: relative;
   user-select: none;
   overflow: auto;
   overflow-anchor: none;
-  scroll-padding-top: 43px;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--primary) var(--ink);
+}
+
+#rows :is(button, input) {
+  scroll-margin-top: 45px;
 }
 
 body:has(#advanced-mode:checked) #viewport {
@@ -336,14 +378,16 @@ body:has(#advanced-mode:checked) #viewport {
 }
 
 #download {
+  background: #000000cc;
+  color: var(--primary);
   place-self: end;
   z-index: 1;
-  width: 172px;
+  width: 156px;
   height: var(--download-height);
-  gap: 6px;
-  padding: 6px 10px 6px 4px;
+  gap: 5px;
+  padding: 5px 10px 5px 4px;
   margin: 0 32px var(--download-bottom) 0;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
 }
 
@@ -352,8 +396,8 @@ body:has(#advanced-mode:checked) #viewport {
 }
 
 #download svg {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   stroke-width: 2.5;
 }
 
@@ -398,14 +442,22 @@ body:has(#advanced-mode:checked) #viewport {
   height: 34px;
 }
 
+.post.under-controls {
+  right: max(10px, 100% - var(--actions-left) + var(--toolbar-gap));
+}
+
+#sticky-post label,
+.post label {
+  min-width: 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .post label {
   display: flex;
   align-items: center;
   gap: 7px;
-  min-width: 0;
-  font-weight: 600;
   font-size: 17px;
-  cursor: pointer;
   border-radius: 3px;
 }
 
@@ -480,13 +532,17 @@ body:has(#advanced-mode:checked) #viewport {
   overflow: hidden;
 }
 
-.tile[aria-pressed='true']::after {
+.tile::after {
   content: '';
   position: absolute;
   inset: 0;
-  border: 2px solid var(--primary);
+  border: var(--gallery-border);
   border-radius: inherit;
   pointer-events: none;
+}
+
+.tile[aria-pressed='true']::after {
+  border: 2px solid var(--primary);
 }
 
 @container (width > 300px) {
@@ -512,7 +568,7 @@ body:has(#advanced-mode:checked) #viewport {
   opacity: 0.85;
 }
 
-#rows input {
+#viewport input {
   appearance: none;
   width: 18px;
   height: 18px;
@@ -527,13 +583,13 @@ body:has(#advanced-mode:checked) #viewport {
   outline: none;
 }
 
-#rows input:checked,
-#rows input:indeterminate {
+#viewport input:checked,
+#viewport input:indeterminate {
   background: var(--primary);
   border-color: var(--primary);
 }
 
-#rows input:checked::after {
+#viewport input:checked::after {
   content: '';
   width: 8px;
   height: 4px;
@@ -542,7 +598,7 @@ body:has(#advanced-mode:checked) #viewport {
   transform: translateY(-1px) rotate(-45deg);
 }
 
-#rows input:indeterminate::after {
+#viewport input:indeterminate::after {
   content: '';
   width: 10px;
   height: 2px;
@@ -823,9 +879,29 @@ progress::-webkit-progress-value {
   font-weight: 600;
 }
 
+@media (max-width: 500px) {
+  #viewport {
+    --toolbar-gap: 12px;
+  }
+
+  .gallery-controls {
+    padding-inline: 9px 7px;
+  }
+
+  #sticky-post label {
+    gap: 6px;
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+
+  .actions {
+    gap: 2px;
+    padding-inline: 6px;
+  }
+}
+
 @media (max-width: 430px) {
-  header,
-  .tools {
+  header {
     font-size: 13px;
   }
 
@@ -833,12 +909,12 @@ progress::-webkit-progress-value {
     font-size: 20px;
   }
 
-  .gallery-controls {
-    padding-right: 12px;
+  .post label {
+    font-size: 15px;
   }
 
-  .actions {
-    padding-inline: 6px;
+  .gallery-controls button {
+    padding-inline: 3px;
   }
 
   #retry {
@@ -860,20 +936,60 @@ progress::-webkit-progress-value {
     font-size: 13px;
   }
 
+  #viewport {
+    --toolbar-gap: 10px;
+  }
+
   .gallery-controls {
-    padding-right: 8px;
+    padding-inline: 6px 4px;
+  }
+
+  #sticky-post label {
+    gap: 5px;
+    padding-inline: 8px;
+    font-size: 12.5px;
   }
 
   .actions {
-    gap: 2px;
+    gap: 1px;
+    padding-inline: 5px;
   }
 
-  .tools {
-    font-size: 12px;
+  .tools button {
+    width: 28px;
+  }
+
+  .tools svg {
+    width: 20px;
+    height: 20px;
   }
 
   .gallery-controls button {
-    padding-inline: 3px;
+    padding-inline: 2px;
+  }
+}
+
+@media (max-width: 340px) {
+  #viewport {
+    --toolbar-gap: 9px;
+  }
+
+  .gallery-controls {
+    padding-inline: 5px 2px;
+  }
+
+  #sticky-post label {
+    gap: 4px;
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+
+  .actions {
+    gap: 0;
+  }
+
+  .actions svg {
+    width: 18px;
   }
 }
 
@@ -886,24 +1002,8 @@ progress::-webkit-progress-value {
     gap: 4px;
   }
 
-  .post label {
-    font-size: 16px;
-  }
-
   footer {
     gap: 4px;
     padding-inline: 8px;
-  }
-}
-
-@media (max-width: 317px) {
-  /* Fit all five icons on X and leave room for the first post's checkbox elsewhere. */
-  .actions {
-    gap: 0;
-    padding-inline: 4px;
-  }
-
-  .gallery-controls button {
-    padding-inline: 2px;
   }
 }

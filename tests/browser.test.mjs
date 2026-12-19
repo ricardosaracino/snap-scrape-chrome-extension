@@ -22,6 +22,75 @@ async function selectFeed(panel, total) {
   await panel.count(total, total);
 }
 
+async function checkStickyPost(panel) {
+  const scroll = (top) => panel.inspect(`(async () => {
+    const grid = document.querySelector('#viewport');
+    grid.scrollTop = ${top};
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const sticky = document.querySelector('#sticky-post');
+    return {
+      title: sticky.checkVisibility() ? sticky.innerText : '',
+      first: document.querySelector('.tile').getBoundingClientRect().top - grid.getBoundingClientRect().top,
+      height: grid.scrollHeight,
+    };
+  })()`);
+  const start = await scroll(0);
+  assert.equal(start.title, '');
+  assert.equal(start.first, 34, 'only the original heading occupies space above the first row');
+  assert.deepEqual(await scroll(33), { ...start, first: 1 }, 'one pixel of the heading remains');
+  assert.deepEqual(await scroll(34), { ...start, first: 0, title: 'Mountain escapes' });
+  assert.ok(await panel.inspect(`(() => {
+    const post = document.querySelector('#sticky-post label');
+    const box = post.getBoundingClientRect();
+    const tools = document.querySelector('.actions').getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(document.querySelector('.gallery-controls')).columnGap);
+    return box.top === tools.top && box.right + gap <= tools.left &&
+      getComputedStyle(post).border === '1px solid rgba(255, 255, 255, 0.13)' &&
+      document.elementFromPoint((box.right + tools.left) / 2, box.top + 10).closest('#rows') !== null;
+  })()`), 'the sticky selector leaves the gallery accessible between the two toolbars');
+
+  await clickTile(panel, 0);
+  await panel.count(1, 50);
+  assert.ok(await panel.inspect('document.querySelector("#sticky-post input").indeterminate'));
+  for (const [control, count] of [['.title', 0], ['input', 10]]) {
+    const point = await center(panel, '#sticky-post ' + control);
+    await mouse(panel, 'mousePressed', point);
+    await mouse(panel, 'mouseReleased', point);
+    await panel.count(count, 50);
+    assert.equal(await panel.inspect('document.querySelector("#viewport").scrollTop'), 34);
+  }
+  assert.deepEqual(await scroll(33), { ...start, first: 1 });
+  assert.ok(await panel.inspect('document.querySelector(".post input").checked'));
+  await panel.click('.post input');
+  await panel.count(0, 50);
+
+  const second = await panel.inspect('document.querySelectorAll(".post")[1].offsetTop');
+  assert.equal((await scroll(second - 20)).title, '', 'the next heading is unobstructed');
+  assert.equal((await scroll(second + 33)).title, '');
+  assert.equal((await scroll(second + 34)).title, 'Stone and sunlight');
+
+  // Each fixture post has ten photos. The fourth has a title wider than the panel.
+  assert.match((await scroll(3 * second + 34)).title, /^A very long post title/);
+  const titleFits = (selector) => panel.inspect(`(() => {
+    const label = document.querySelector('${selector} label');
+    const title = label.querySelector('.title');
+    const gap = parseFloat(getComputedStyle(document.querySelector('.gallery-controls')).columnGap);
+    const left = document.querySelector('.actions').getBoundingClientRect().left;
+    return title.title === title.textContent && title.scrollWidth > title.clientWidth &&
+      getComputedStyle(title).textOverflow === 'ellipsis' &&
+      Math.abs(label.getBoundingClientRect().right + gap - left) < 1;
+  })()`);
+  assert.ok(await titleFits('#sticky-post'), 'a long title uses all the space up to the gap');
+  await panel.size(318);
+  await until(() => panel.inspect('document.querySelector(".tiles").children.length === 1'), 'one column');
+  assert.ok(await titleFits('#sticky-post'), 'the sticky heading fits after narrowing the panel');
+  await scroll(0);
+  assert.ok(await titleFits('.post'), 'the original heading also clears the toolbar');
+  await panel.size(720);
+  await until(() => panel.inspect('document.querySelector(".tiles").children.length === 4'), 'four columns');
+  assert.deepEqual(await scroll(0), start);
+}
+
 async function duplicatePrompt(panel, multiple) {
   await until(() => panel.inspect('document.querySelector("#confirm-duplicates").matches(":modal")'),
     'duplicate download confirmation');
@@ -784,17 +853,17 @@ test(
       const box = pill.getBoundingClientRect();
       const style = getComputedStyle(pill);
       const ids = ['smaller', 'larger', 'fullscreen', 'refresh'];
-      if (document.querySelector('#scroll-sync').checkVisibility()) {
-        ids.splice(2, 0, 'scroll-sync');
-      }
       if (document.querySelector('#advanced-mode').checked) {
-        ids.unshift('all', 'none');
+        ids.splice(2, 0, 'all', 'none');
         const checkbox = document.querySelector('.post input');
         if (checkbox && checkbox.getBoundingClientRect().right > box.left) return false;
       }
+      if (document.querySelector('#scroll-sync').checkVisibility()) {
+        ids.splice(ids.indexOf('fullscreen'), 0, 'scroll-sync');
+      }
       const controls = ids.map(id => pill.querySelector('#' + id).getBoundingClientRect());
-      return style.backgroundColor === 'rgba(0, 0, 0, 0.8)' && style.opacity === '1' &&
-        style.borderWidth === '0px' && parseFloat(style.borderRadius) >= box.height / 2 &&
+      return style.backgroundColor === 'rgba(0, 0, 0, 0.85)' && style.opacity === '1' &&
+        style.border === '1px solid rgba(255, 255, 255, 0.13)' && parseFloat(style.borderRadius) >= box.height / 2 &&
         box.top - grid.top === 5 && box.left >= grid.left && box.right < grid.right &&
         box.right > grid.left + grid.width / 2 &&
         controls.every((button, i) => button.width > 0 && button.left >= box.left &&
@@ -826,11 +895,11 @@ test(
       const background = button.matches(':hover:enabled') ? 'rgb(0, 0, 0)' : 'rgba(0, 0, 0, 0.8)';
       return button.checkVisibility() && button.querySelector('svg').checkVisibility() &&
         button.innerText.trim() === 'Download' && button.scrollWidth <= button.clientWidth &&
-        style.fontSize === '20px' && box.width === 172 && box.height === 44 &&
-        icon.width === 32 && icon.height === 32 &&
+        style.fontSize === '18px' && box.width === 156 && box.height === 40 &&
+        icon.width === 28 && icon.height === 28 &&
         style.backgroundColor === background && style.color === 'rgb(232, 121, 249)' &&
-        style.borderWidth === '0px' && parseFloat(style.borderRadius) >= box.height / 2 &&
-        grid.right - (box.left + box.width / 2) === 118 &&
+        style.border === '1px solid rgba(255, 255, 255, 0.13)' && parseFloat(style.borderRadius) >= box.height / 2 &&
+        grid.right - box.right === 32 &&
         box.top > grid.bottom - grid.height / 2 && grid.bottom - box.bottom === 10;
     })()`);
     assert.ok(await headerFits(), 'Settings and Close share a row with the title');
@@ -872,8 +941,14 @@ test(
       document.querySelector(selector).checkVisibility())`));
     assert.deepEqual(await options(panel), [false, false, false, false, false]);
     assert.ok(await panel.inspect('!document.querySelector("#auto-select").disabled && !document.querySelector("#sequential").disabled'));
-    assert.ok(await galleryControlsFit(), 'Batch Mode adds selection controls before zoom and Refresh');
+    assert.ok(await galleryControlsFit(), 'Batch Mode adds selection controls after zoom');
+    assert.ok(await panel.inspect(`['Select All', 'Deselect All'].every((name, index) => {
+      const button = document.querySelectorAll('.tools button')[index];
+      return button.ariaLabel === name && button.title === name &&
+        !button.textContent.trim() && button.querySelector('svg').checkVisibility();
+    })`), 'gallery selection icons have accessible names and tooltips');
     await panel.screenshot('advanced-mode');
+    await checkStickyPost(panel);
     await selectFeed(panel, 50);
     assert.equal(await panel.summary(), '50 selected · 0 saved · 0 failed');
     assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
@@ -883,16 +958,16 @@ test(
     const tileState = () => panel.inspect(`(() => {
       const tile = document.querySelector('button.tile');
       const image = tile.querySelector('img');
-      return [tile.ariaPressed, getComputedStyle(tile, '::after').borderWidth,
+      return [tile.ariaPressed, getComputedStyle(tile, '::after').border,
         image.width, image.height, getComputedStyle(image).opacity];
     })()`);
     assert.equal(await panel.inspect('document.querySelectorAll(".tile input").length'), 0);
     for (const [size, border] of [[300, '2px'], [301, '3px']]) {
       await panel.inspect(`document.querySelector(".tile").style.setProperty("--thumb", "${size}px")`);
-      assert.deepEqual(await tileState(), ['true', border, size, size, '1']);
+      assert.deepEqual(await tileState(), ['true', border + ' solid rgb(232, 121, 249)', size, size, '1']);
     }
     await panel.inspect('document.querySelector(".tile").style.removeProperty("--thumb")');
-    assert.deepEqual(await tileState(), ['true', '2px', 160, 160, '1']);
+    assert.deepEqual(await tileState(), ['true', '2px solid rgb(232, 121, 249)', 160, 160, '1']);
     await checkMultiSelection(panel);
     const selectionWrites = await panel.inspect(`(() => {
       const observer = new MutationObserver(() => {});
@@ -904,7 +979,8 @@ test(
     })()`);
     assert.equal(selectionWrites, 1, 'only the changed thumbnail should update');
     await panel.count(49, 50);
-    assert.deepEqual(await tileState(), ['false', '0px', 160, 160, '0.85']);
+    const toolbarBorder = await panel.inspect('getComputedStyle(document.querySelector(".actions")).border');
+    assert.deepEqual(await tileState(), ['false', toolbarBorder, 160, 160, '0.85']);
     assert.ok(await panel.inspect('document.querySelector(".post input").indeterminate'));
     await panel.click('.post:nth-child(5) .title');
     await panel.count(39, 50);
@@ -916,16 +992,8 @@ test(
     await panel.count(50, 50);
     await panel.click('#none');
     await panel.count(0, 50);
-    assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
-    assert.ok(await panel.inspect('document.querySelector("#toast").checkVisibility()'));
-    assert.equal(
-      await panel.inspect('document.querySelector("#toast").innerText'),
-      'New images will not be selected.',
-    );
-    await panel.toggleOptions('#auto-select');
     assert.ok(await panel.inspect('document.querySelector("#auto-select").checked'));
     assert.equal(await panel.inspect('document.querySelector("#toast").textContent'), '');
-    await panel.count(0, 50);
     await panel.click('#all');
     await panel.count(50, 50);
     await panel.inspect('document.querySelector(".tile").focus()');
@@ -1048,7 +1116,7 @@ test(
     await panel.inspect('document.querySelector("main").scrollTop=0');
     // The page loads the images in place, including the previously broken thumbnail.
     await page.evaluate((urls) => {
-      [...document.querySelectorAll('article img')].slice(0, 13).forEach((image, i) => {
+      [...document.querySelectorAll('article img')].slice(0, 14).forEach((image, i) => {
         image.removeAttribute('data-src');
         image.src = urls[i % urls.length] + 'file/' + i + '.jpg';
       });
@@ -1063,7 +1131,6 @@ test(
     await panel.click('#all');
     await panel.count(50, 50);
     assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
-    await panel.toggleOptions('#auto-select');
     await panel.click('#none');
     assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
     assert.equal(await panel.inspect('document.querySelector("#download").disabled'), true);
@@ -1095,6 +1162,7 @@ test(
     await until(() => f.active.has(12), 'the thirteenth transfer while eleven earlier files are still open');
     assert.equal(f.peak(), 12);
     assert.deepEqual(f.hits.slice().sort((a, b) => a - b), Array.from({ length: 13 }, (_, i) => i));
+    await panel.count(12, 60);
     await worker.evaluate((tabId) => chrome.sidePanel.close({ tabId }), tabId);
     await until(async () => !(await panels()).length, 'panel close');
     const lifecycle = await context.newCDPSession(page);
@@ -1114,7 +1182,9 @@ test(
     await panel.size(720);
     await until(() => version.runningStatus === 'running', 'worker restart');
     worker = context.serviceWorkers().find((entry) => entry.url() === worker.url());
-    await panel.count(13, 60);
+    await panel.count(12, 60);
+    assert.equal(await panel.summary(), '12 selected · 1 saved · 0 failed');
+    assert.ok(await panel.inspect('document.querySelector(".post input").indeterminate'));
     assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
     assert.ok(await panel.inspect('!document.querySelector("#sequential").checked'));
     assert.ok(await panel.inspect('!document.querySelector("#bottom-up").checked'));
@@ -1136,6 +1206,10 @@ test(
       () => panel.inspect('document.querySelectorAll(".saved").length===13'),
       'thirteen Saved badges',
     );
+    await panel.count(0, 60);
+    assert.equal(await panel.summary(), '0 selected · 13 saved · 0 failed');
+    assert.ok(await panel.inspect(`document.querySelector('#download').disabled &&
+      !document.querySelector('.tile[aria-pressed=true], .post input:checked, .post input:indeterminate')`));
     const saved = await worker.evaluate(() => chrome.downloads.search({}));
     assert.equal(saved.length, 13);
     for (const item of saved) {
@@ -1155,7 +1229,26 @@ test(
     );
 
     f.reset();
-    await panel.click('#none');
+    await panel.inspect('document.querySelectorAll(".tile")[13].click()');
+    await panel.count(1, 60);
+    await panel.click('#download');
+    await until(() => f.active.has(13), 'new selection after a completed batch');
+    assert.deepEqual(f.hits, [13]);
+    assert.equal(await panel.inspect('document.querySelector("#progress").max'), 1);
+    assert.equal(await panel.inspect('document.querySelector("#statistics").textContent'), '1 file · 0 saved · 0 failed');
+    assert.ok(await panel.inspect('!document.querySelector("#confirm-duplicates").open'));
+    await worker.evaluate((tabId) => chrome.sidePanel.close({ tabId }), tabId);
+    await until(async () => !(await panels()).length, 'panel closed during the next batch');
+    f.active.get(13)();
+    await until(() => worker.evaluate(async (id) =>
+      !(await chrome.storage.session.getKeys()).includes('queue:' + id), tabId), 'second batch completed');
+    panel = await open();
+    await panel.size(720);
+    await panel.count(0, 60);
+    assert.equal(await panel.summary(), '0 selected · 14 saved · 0 failed');
+    t.diagnostic('The next batch counted only the new selection and kept all previous Saved badges.');
+
+    f.reset();
     await panel.inspect(
       '[...document.querySelectorAll(".tile")].slice(0,5).forEach(el=>el.click())',
     );
@@ -1169,7 +1262,7 @@ test(
     await until(() => panel.inspect('!document.querySelector("dialog[open]") && !document.querySelector("#download").disabled'),
       'skipping every duplicate');
     assert.deepEqual(f.hits, []);
-    assert.equal(await panel.summary(), '5 selected · 13 saved · 0 failed');
+    assert.equal(await panel.summary(), '5 selected · 14 saved · 0 failed');
     t.diagnostic('Skipping duplicates kept the original saved badges without starting any new transfers.');
     // search() can show a filename before its onChanged event wakes the worker.
     // Let that event arrive before stopping the worker to test the completion wakeup.
@@ -1221,7 +1314,9 @@ test(
     assert.equal(f.peak(), 1);
     assert.deepEqual(f.hits, [4, 3]);
     assert.deepEqual(await worker.evaluate((key) => chrome.storage.session.get(key), orderKey), {});
-    assert.equal((await readdir(output)).filter((name) => name.endsWith('.png')).length, 14);
+    assert.equal((await readdir(output)).filter((name) => name.endsWith('.png')).length, 15);
+    await panel.count(4, 60);
+    await panel.inspect('document.querySelectorAll(".tile")[4].click()');
     await panel.count(5, 60);
     await lifecycle.send('ServiceWorker.stopWorker', { versionId: running.versionId });
     await until(() => version.runningStatus === 'stopped', 'suspended worker after cancellation');
@@ -1263,18 +1358,20 @@ test(
 
     await panel.toggleOptions('#auto-select');
     await panel.count(5, 60);
+    await panel.click('#none');
+    await panel.count(0, 60);
     await page.evaluate(
       (html) => document.querySelector('main').insertAdjacentHTML('beforeend', html),
       posts(6, 7),
     );
-    await panel.count(15, 70);
+    await panel.count(10, 70);
     await panel.toggleOptions('#auto-select');
-    await panel.count(15, 70);
+    await panel.count(10, 70);
     await page.evaluate(
       (html) => document.querySelector('main').insertAdjacentHTML('beforeend', html),
       posts(7, 500),
     );
-    await panel.count(15, 5000);
+    await panel.count(10, 5000);
     await panel.click('#all');
     await panel.count(5000, 5000);
     assert.ok((await panel.summary()).startsWith('5,000 selected · '));
@@ -1294,6 +1391,8 @@ test(
     );
     await panel.inspect('document.querySelector("main").scrollTop=10000000');
     await until(lastPhoto, 'virtualized last post');
+    assert.equal(await panel.inspect('document.querySelector("#sticky-post").innerText'), 'Journey 499');
+    assert.ok(await panel.inspect('document.querySelector("#sticky-post input").checked'));
     assert.deepEqual(await center(panel, '#download'), beforeScroll, 'Download stays in place while scrolling');
     assert.deepEqual(await center(panel, '#all'), selectionPoint, 'Select All stays in place while scrolling');
     assert.deepEqual(await center(panel, '#refresh'), refreshPoint, 'Refresh stays in place while scrolling');
@@ -1302,6 +1401,7 @@ test(
     assert.ok(await panel.inspect('document.images.length<60'));
     await clickTile(panel, -1, shift);
     await panel.count(0, 5000);
+    assert.ok(await panel.inspect('!document.querySelector("#sticky-post input").checked'));
     await panel.click('#refresh');
     await until(() => panel.inspect('!document.querySelector("#all").disabled'), '5,000 image rescan');
     await panel.count(0, 5000);
@@ -1497,6 +1597,7 @@ test(
     for (const bottomUp of [true, false]) {
       if (!bottomUp) {
         await panel.toggleOptions('#bottom-up');
+        await panel.click('#all');
       }
       await panel.click('#download');
       await until(() => panel.inspect('document.querySelector("dialog").open'), 'size test start');
@@ -1505,6 +1606,7 @@ test(
       }
       await until(() => panel.inspect('!document.querySelector("dialog").open'), 'size test summary');
       await until(() => panel.inspect('document.querySelectorAll(".saved").length===2'), 'two full-size downloads');
+      await panel.count(0, 2);
       const ordered = (await readdir(folder)).sort();
       assert.equal(ordered.length, bottomUp ? 2 : 4);
       const files = await worker.evaluate(() => chrome.downloads.search({ state: 'complete' }));
@@ -1533,7 +1635,7 @@ test(
       }
     }
     await panel.toggleOptions('#ignore-small', '#handle-folder');
-    await panel.count(5, 5);
+    await panel.count(3, 5);
     t.diagnostic(`Sequential filenames followed both queue directions. Chrome reported gaps of ${gaps.join(' and ')} ms.`);
 
     // The displayed CDN resize and its signed original are separate assets.
@@ -1664,7 +1766,7 @@ test(
         ),
       'completion of 100 selected images',
     );
-    await panel.count(100, 100);
+    await panel.count(99, 100);
     await panel.inspect('document.querySelector("main").scrollTop = 10000000');
     await until(() => panel.inspect('!!document.querySelector(".tiles:last-child .tile:last-child .skipped")'),
       'skipped result on a previously unmounted thumbnail');

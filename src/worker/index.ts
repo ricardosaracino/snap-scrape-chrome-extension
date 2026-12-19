@@ -178,6 +178,7 @@ const queues = new TabQueues(stores, {
       type: 'result',
       session: batch.target.source.session,
       key: entry.key,
+      onDemand: batch.options?.onDemand,
       result,
       reason: entry.error,
     }).catch(() => undefined);

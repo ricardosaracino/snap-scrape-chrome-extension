@@ -63,8 +63,10 @@ If X has unloaded a post, Snap Scrape tries its last known position. If the phot
 Turn on **Batch Mode** at the top right to build a separate selection. Downloads wait until you click **Download**. The **selected**, **saved** and **failed** counts stay visible above the grid.
 
 1. Click individual thumbnails or drag to select a range. On pages with post headings, click a title or its checkbox to select the entire post. If any images in that post are selected, clicking the heading clears them.
-2. Use **Select All** to select every image found so far or **Deselect All** to clear the selection and turn off **Select new images**.
+2. Use **Select All** to select every image found so far or **Deselect All** to clear the current selection. Both leave **Select new images** unchanged.
 3. Click **Download** at the lower right. The batch uses the current selection and settings. Images found later wait for the next batch.
+
+As each file finishes downloading, Snap Scrape deselects it and keeps its **Saved** badge. Failed, skipped, and unfinished images stay selected. Select a saved image again if you want another copy.
 
 In the example below, the dash beside **Alpine Light** means two of its ten photos are selected. The check beside **Pacific Tides** means all five are selected. Together they make a batch of seven.
 

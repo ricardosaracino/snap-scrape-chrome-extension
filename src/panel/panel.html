@@ -15,6 +15,10 @@
   <symbol id="failed" viewBox="0 0 24 24">
     <path d="m5 5 14 14M19 5 5 19"/>
   </symbol>
+  <symbol id="stack" viewBox="0 0 24 24">
+    <path d="M15 2H4.5A2.5 2.5 0 0 0 2 4.5V15"/>
+    <rect x="6.5" y="6.5" width="15.5" height="15.5" rx="2.75"/>
+  </symbol>
   <symbol id="skipped" viewBox="0 0 24 24">
     <path fill="currentColor" stroke-width="2" d="M10.7 3.7q1.3-2.4 2.6 0l9 15.4q1 2-1.5 2H3.2q-2.5 0-1.5-2Z"/>
     <path stroke="#18181b" stroke-width="2.5" d="M12 9v4m0 4v.05"/>
@@ -60,13 +64,8 @@
 </header>
 <main id="viewport" aria-label="Image gallery" aria-busy="true" aria-keyshortcuts="Control+0" tabindex="0">
   <div class="gallery-controls">
+    <div id="sticky-post"></div>
     <div class="actions" role="group" aria-label="Gallery controls">
-      <div class="tools" role="group" aria-label="Image selection">
-        <button id="all" type="button" disabled>Select All</button>
-        <span class="divider" aria-hidden="true"></span>
-        <button id="none" type="button" disabled>Deselect All</button>
-        <span class="divider" aria-hidden="true"></span>
-      </div>
       <div class="thumbnail-size" role="group" aria-label="Thumbnail size">
         <button id="smaller" type="button" aria-label="Smaller thumbnails"
                 title="Smaller thumbnails (Ctrl + scroll down). Press Ctrl + 0 to reset to 100%.">
@@ -82,6 +81,21 @@
         </button>
       </div>
       <span class="divider" aria-hidden="true"></span>
+      <div class="tools" role="group" aria-label="Image selection">
+        <button id="all" type="button" aria-label="Select All" title="Select All" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <use href="#stack"/>
+            <path d="m10.25 14 2.75 2.75 5.25-5.5"/>
+          </svg>
+        </button>
+        <button id="none" type="button" aria-label="Deselect All" title="Deselect All" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <use href="#stack"/>
+            <path d="m11.5 11.5 5.5 5.5m0-5.5L11.5 17"/>
+          </svg>
+        </button>
+        <span class="divider" aria-hidden="true"></span>
+      </div>
       <button id="scroll-sync" class="icon" type="button" aria-label="Scroll sync" aria-pressed="false"
               title="Enable scroll sync" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true">

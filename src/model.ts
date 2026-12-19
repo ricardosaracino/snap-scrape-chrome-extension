@@ -138,6 +138,7 @@ export type ResultUpdate = {
   type: 'result';
   session: string;
   key: string;
+  onDemand?: boolean;
   result?: Result;
   reason?: string;
 };
