@@ -11,14 +11,14 @@ import {
   type GalleryPosition,
   type Group,
   type Item,
-  type Result,
   type ResultUpdate,
   type ScrollAnchor,
   type Selection,
 } from '../model';
 import { bindSelectionBox, type DragMode } from './selection-box';
 
-const labels: Record<Result, string> = {
+const labels: Record<NonNullable<Item['result']>, string> = {
+  downloading: 'Downloading…',
   saved: 'Saved',
   skipped: 'No high-resolution file',
   failed: 'Download failed',
@@ -50,11 +50,20 @@ interface Preview {
   initialCount: number;
 }
 
-function status(tile: HTMLElement, { result, reason }: Item) {
+function status(tile: HTMLButtonElement, { result, reason }: Item, locked: boolean) {
 
   const existing = tile.querySelector('.result');
 
   const description = result ? reason || labels[result] : '';
+
+  // Lock the click immediately, but preserve the previous badge until Chrome starts the copy.
+  tile.disabled = locked;
+  tile.ariaBusy = locked ? 'true' : null;
+  tile.ariaDescription = locked
+    ? result === 'downloading'
+      ? labels.downloading
+      : 'Waiting to download'
+    : null;
 
   if (tile.title === description && (!result || existing?.classList.contains(result))) {
     return;
@@ -82,6 +91,11 @@ function status(tile: HTMLElement, { result, reason }: Item) {
 
     if (result === 'saved') {
       badge.append(labels.saved);
+    } else if (result === 'downloading') {
+      const text = document.createElement('span');
+
+      text.textContent = labels.downloading;
+      badge.append(text);
     }
 
     tile.append(badge);
@@ -163,6 +177,11 @@ export class Grid {
   private larger = document.querySelector<HTMLButtonElement>('#larger')!;
 
   private picks?: Set<string>;
+
+  // Cover the gap between a click and the worker dispatching the file to Chrome.
+  private pending = new Set<string>();
+
+  private lockedCount = 0;
 
   private selectionAnchor?: string;
 
@@ -571,7 +590,11 @@ export class Grid {
 
   hasManualSelection() {
 
-    return this.counts.selected > 0 || (this.filtering && this.data.selection().length > 0);
+    return (
+      this.counts.selected > this.lockedCount ||
+      (this.filtering &&
+        this.data.selection().some((key) => !this.locked(this.data.items.get(key)!)))
+    );
   }
 
   clearManualSelection() {
@@ -593,19 +616,28 @@ export class Grid {
     this.update();
   }
 
+  private locked(item: Item) {
+
+    return item.result === 'downloading' || this.pending.has(item.key);
+  }
+
   private isSelected(item: Item) {
 
-    return this.picks?.has(item.key) ?? item.selected;
+    return this.locked(item) || (this.picks?.has(item.key) ?? item.selected);
   }
 
   selection() {
 
-    return this.visible.filter((item) => this.isSelected(item)).map((item) => item.key);
+    return this.visible
+      .filter((item) => !this.locked(item) && this.isSelected(item))
+      .map((item) => item.key);
   }
 
   failedKeys() {
 
-    return this.visible.filter((item) => item.result === 'failed').map((item) => item.key);
+    return this.visible
+      .filter((item) => item.result === 'failed' && !this.locked(item))
+      .map((item) => item.key);
   }
 
   private get filtering() {
@@ -651,6 +683,8 @@ export class Grid {
 
     this.picks?.clear();
 
+    this.pending.clear();
+
     this.scanning = scanning;
     this.canScrollFeed = false;
 
@@ -683,6 +717,7 @@ export class Grid {
       this.previewSources = update.source.adapter === 'x' ? xPreviewSources : undefined;
       this.selectionAnchor = undefined;
       this.picks?.clear();
+      this.pending.clear();
     }
 
     this.canOpenPhoto = update.canOpenPhoto;
@@ -705,8 +740,12 @@ export class Grid {
 
       for (const item of group.images) {
         // A refresh can disconnect the panel while a save completes.
-        if (item.result === 'saved' && previousItems.get(item.key)?.result !== 'saved') {
-          this.deselectItem(item.key);
+        if (item.result !== previousItems.get(item.key)?.result) {
+          this.pending.delete(item.key);
+
+          if (item.result === 'saved') {
+            this.deselectItem(item.key);
+          }
         }
 
         this.data.items.set(item.key, item);
@@ -733,16 +772,13 @@ export class Grid {
     }
   }
 
-  private deselectItem(key: string, batchSelected = false) {
+  private deselectItem(key: string) {
 
-    // Use the selection active at completion, even if the download started in another mode.
-    const deselected = this.picks?.delete(key) ?? batchSelected;
+    this.picks?.delete(key);
 
-    if (deselected && this.selectionAnchor === key) {
+    if (this.selectionAnchor === key) {
       this.selectionAnchor = undefined;
     }
-
-    return deselected;
   }
 
   result(update: ResultUpdate) {
@@ -755,23 +791,38 @@ export class Grid {
 
     const { item, previous, clearSelection, wasSelected } = change;
 
-    const deselected = clearSelection && this.deselectItem(item.key, wasSelected);
+    const wasLocked = this.pending.delete(item.key) || previous === 'downloading';
+
+    const selectedBefore = wasLocked || (this.picks?.has(item.key) ?? wasSelected);
+
+    if (clearSelection) {
+      this.deselectItem(item.key);
+    }
 
     if (this.hidden(item)) {
       return;
     }
 
-    if (this.preview && clearSelection) {
-      // The drag may include an image that was only selected in the preview.
-      this.preview.initialCount -= Number(deselected);
-      this.preview.excluded.add(item.key);
+    const locked = this.locked(item);
+
+    const delta = Number(this.isSelected(item)) - Number(selectedBefore);
+
+    this.lockedCount += Number(locked) - Number(wasLocked);
+
+    if (this.preview && (clearSelection || wasLocked !== locked)) {
+      this.preview.initialCount += delta;
+
+      if (clearSelection) {
+        this.preview.excluded.add(item.key);
+      }
+
       this.previewBox(this.preview.box, this.preview.mode);
-    } else if (deselected) {
-      this.counts.selected--;
+    } else if (delta) {
+      this.counts.selected += delta;
       this.update();
     }
 
-    if (deselected) {
+    if (delta) {
       this.canvas.dataset.selected = String(this.preview?.initialCount ?? this.counts.selected);
     }
 
@@ -780,14 +831,14 @@ export class Grid {
       this.countResult(item.result, 1);
     }
 
-    if (deselected || previous !== item.result) {
+    if (delta || previous !== item.result) {
       this.enable();
     }
 
     const tile = this.tiles.get(item.key);
 
     if (tile) {
-      status(tile, item);
+      status(tile, item, locked);
     }
   }
 
@@ -811,6 +862,10 @@ export class Grid {
   };
 
   private selectTile(item: Item, extend: boolean) {
+
+    if (this.locked(item)) {
+      return;
+    }
 
     // Rows are virtualized, so resolve both ends in the filtered gallery order.
     if (extend && this.selectionAnchor) {
@@ -853,7 +908,7 @@ export class Grid {
 
     const initialCount = this.preview?.initialCount ?? this.counts.selected;
 
-    let count = mode === 'replace' ? 0 : initialCount;
+    let count = mode === 'replace' ? this.lockedCount : initialCount;
 
     for (let i = this.first(box.top - top); i < this.rows.length; i++) {
       const row = this.rows[i];
@@ -872,7 +927,12 @@ export class Grid {
 
         const x = left + column * (this.step + space);
 
-        if (x >= box.right || x + this.size <= box.left || excluded.has(item.key)) {
+        if (
+          x >= box.right ||
+          x + this.size <= box.left ||
+          excluded.has(item.key) ||
+          this.locked(item)
+        ) {
           return;
         }
 
@@ -898,7 +958,7 @@ export class Grid {
 
   private pressed(item: Item, preview = this.preview) {
 
-    if (!preview) {
+    if (!preview || this.locked(item)) {
       return this.isSelected(item);
     }
 
@@ -959,6 +1019,10 @@ export class Grid {
       const added: string[] = [];
 
       for (const key of action.keys) {
+        if (this.locked(this.data.items.get(key)!)) {
+          continue;
+        }
+
         if (!action.selected) {
           this.picks.delete(key);
         } else if (!this.picks.has(key)) {
@@ -971,6 +1035,17 @@ export class Grid {
         this.download(added);
       }
     } else {
+      if (this.pending.size) {
+        // A click can still be resolving when the user turns on Batch Mode.
+        const keys =
+          action.keys ??
+          (action.post
+            ? this.data.groups.get(action.post)!.images.map((item) => item.key)
+            : [...this.data.items.keys()]);
+
+        action = { ...action, keys: keys.filter((key) => !this.pending.has(key)) };
+      }
+
       this.data.select(action);
       this.send(action);
     }
@@ -979,7 +1054,7 @@ export class Grid {
     this.update();
   }
 
-  private countResult(result: Result | undefined, change: number) {
+  private countResult(result: Item['result'], change: number) {
 
     if (result === 'saved' || result === 'failed') {
       this.counts[result] += change;
@@ -992,7 +1067,10 @@ export class Grid {
 
     this.counts.selected = this.counts.saved = this.counts.failed = 0;
 
+    this.lockedCount = 0;
+
     for (const item of this.visible) {
+      this.lockedCount += Number(this.locked(item));
       this.counts.selected += Number(this.isSelected(item));
       this.countResult(item.result, 1);
     }
@@ -1249,12 +1327,30 @@ export class Grid {
     this.updateLoading();
   }
 
+  setPending(keys: string[], pending: boolean) {
+
+    for (const key of keys) {
+      if (pending) {
+        this.pending.add(key);
+      } else {
+        this.pending.delete(key);
+      }
+    }
+
+    this.recount();
+    this.update();
+  }
+
   setDownloading(active: boolean) {
 
     if (this.downloading !== active) {
       this.downloading = active;
       this.loading.ariaLabel = active ? 'Downloading images' : 'Loading images';
       this.updateLoading();
+
+      if (!active && this.pending.size) {
+        this.setPending([...this.pending], false);
+      }
     }
   }
 
@@ -1291,7 +1387,7 @@ export class Grid {
       this.select({
         type: 'select',
         post: group.id,
-        selected: !group.images.some((image) => this.isSelected(image)),
+        selected: !group.images.some((image) => !this.locked(image) && this.isSelected(image)),
       });
     });
 
@@ -1352,8 +1448,8 @@ export class Grid {
 
     tile.append(image);
 
-    if (item.result) {
-      status(tile, item);
+    if (item.result || this.pending.has(item.key)) {
+      status(tile, item, this.locked(item));
     }
 
     this.tiles.set(item.key, tile);
@@ -1418,6 +1514,10 @@ export class Grid {
       images.forEach((item) => {
 
         const tile = this.tiles.get(item.key)!;
+
+        if (tile.disabled !== this.locked(item)) {
+          status(tile, item, this.locked(item));
+        }
 
         const selected = String(this.pressed(item));
 

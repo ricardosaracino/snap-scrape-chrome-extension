@@ -25,7 +25,9 @@ Each tab gets its own gallery, selection and download queue. [Duplicate detectio
 
 **New tabs start with Batch Mode off.** Clicking an unselected thumbnail starts a download immediately. During a drag, the count at the top left previews the selection. Release the mouse to download the newly selected images or press **Escape** to cancel the drag.
 
-In both modes, Snap Scrape deselects each image when Chrome confirms the save, even if you switch modes during the download. The **Saved** badge stays visible. Select the image again to save another copy.
+A **Downloading…** badge and fuchsia outline mark each active download. Small thumbnails show just the spinner. Active images stay selected through clicks, drags, **Deselect All** and mode changes. You can still select other images.
+
+In both modes, Snap Scrape deselects each image when Chrome confirms the save. The **Saved** badge stays visible. Select the image again to save another copy. Failed, skipped and cancelled downloads unlock automatically.
 
 By default, Snap Scrape ignores GIFs and images under **500 px in either dimension**. Turn off **Ignore GIFs** or **Ignore small images** in [Settings](#settings) to include them. Both filters apply independently.
 
@@ -35,7 +37,7 @@ When a post heading scrolls out of view, its name stays pinned beside the galler
 
 | Gesture                          | Result                                                                                                                                 |
 |----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
-| Click, **Space** or **Enter**    | Toggle one thumbnail. A fuchsia outline marks a selection. Deselecting an image leaves any active download running.                    |
+| Click, **Space** or **Enter**    | Toggle a thumbnail unless it is downloading. A fuchsia outline marks a selection.                                                      |
 | **Shift-click**                  | Extend the previous click across a range, including across posts. If the first click deselected an image, the range is deselected too. |
 | Drag                             | Replace the selection with the images inside the box. Drag near the top or bottom to scroll.                                           |
 | **Shift-drag**                   | Add the images in the box to your selection.                                                                                           |

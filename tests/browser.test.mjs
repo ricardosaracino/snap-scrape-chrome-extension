@@ -581,6 +581,26 @@ async function checkSavedBadge(panel, inset) {
   })`), 'only saved thumbnails have a tint and the overlay lets clicks through');
 }
 
+async function checkDownloadingBadge(panel, compact = false) {
+  await until(() => panel.inspect('!!document.querySelector(".tile:disabled .downloading")'), 'download badge');
+  await checkThumbnailCorner(panel, '.downloading', 'top', compact ? 6 : 8);
+  assert.ok(await panel.inspect(`(() => {
+    const badge = document.querySelector('.downloading');
+    const tile = badge.closest('.tile');
+    const bounds = tile.getBoundingClientRect();
+    const rect = badge.getBoundingClientRect();
+    const spinner = badge.querySelector('svg');
+    return tile.disabled && tile.ariaPressed === 'true' && tile.ariaBusy === 'true' &&
+      tile.ariaDescription === 'Downloading…' && badge.ariaLabel === 'Downloading…' &&
+      getComputedStyle(tile).opacity === '1' &&
+      getComputedStyle(tile, '::after').borderColor === 'rgb(232, 121, 249)' &&
+      spinner.querySelector('use').getAttribute('href') === '#downloading' &&
+      getComputedStyle(spinner).animationName === (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'spin') &&
+      badge.querySelector('span').checkVisibility() === ${!compact} &&
+      rect.left > bounds.left && rect.bottom < bounds.top + bounds.height / 2;
+  })()`), 'the locked tile shows an accessible progress badge inside its selection border');
+}
+
 async function checkPhotoViewer(panel, page, grid) {
   // The grid has one link per post. Model both push and replace slide changes.
   await page.evaluate(() => {
@@ -1193,6 +1213,8 @@ test(
     await mouse(panel, 'mousePressed', downloadPoint);
     await mouse(panel, 'mouseReleased', downloadPoint);
     await until(() => f.active.size === 12, 'twelve outstanding transfers');
+    await until(() => panel.inspect('document.querySelectorAll(".tile:disabled .downloading").length === 12'),
+      'only dispatched files have download indicators');
     assert.ok(await panel.inspect('document.querySelector("#loading").checkVisibility()'));
     assert.deepEqual([...f.active.keys()].sort((a, b) => a - b), Array.from({ length: 12 }, (_, i) => i));
     await page.evaluate(
@@ -1236,6 +1258,8 @@ test(
     assert.ok(await panel.inspect('!document.querySelector("#sequential").checked'));
     assert.ok(await panel.inspect('!document.querySelector("#bottom-up").checked'));
     await until(() => panel.inspect('document.querySelector("dialog").open'), 'restored dialog');
+    await until(() => panel.inspect('document.querySelectorAll(".tile:disabled .downloading").length === 12'),
+      'reopening the panel restores the active download indicators');
     assert.equal(await panel.inspect('document.querySelector("#progress").value'), 1);
     assert.equal(await panel.inspect('document.querySelector("#statistics").textContent'), '13 files · 1 saved · 0 failed');
     assert.equal(f.hits.length, 13);
@@ -1404,6 +1428,7 @@ test(
         () => panel.inspect('!document.querySelector("dialog").open && !document.querySelector("#download").disabled'),
         'idle after ' + method,
       );
+      assert.ok(await panel.inspect('!document.querySelector(".tile:disabled, .downloading")'));
       assert.deepEqual(f.hits.slice().sort(), parallel ? [0, 1, 2, 3, 4] : [4]);
       if (parallel) {
         await panel.toggleOptions('#sequential');
@@ -1507,6 +1532,7 @@ test(
     `);
     await panel.click('#download');
     await until(() => panel.inspect('document.querySelectorAll(".tile .failed").length === 1'), 'failed image');
+    assert.ok(await panel.inspect('!!document.querySelector(".tile:enabled .failed")'));
     await checkThumbnailCorner(panel, '.failed', 'top');
     await panel.count(2, 2);
     assert.equal(
@@ -2284,9 +2310,27 @@ test(
     await checkView(otherPanel, 160, false);
     assert.ok(await otherPanel.inspect('!document.querySelector("#advanced-mode").checked'));
     await otherPanel.click('#fullscreen');
-    await otherPanel.click('.tile');
+    await otherPanel.inspect(`(() => {
+      const tile = document.querySelector('.tile');
+      tile.click();
+      tile.click();
+    })()`);
+    await otherPanel.count(1, 1);
     await until(() => f.active.has(69), 'new tab downloads its first selection on demand');
     await checkFullScreenProgress(otherPanel, 'Downloading images');
+    await checkDownloadingBadge(otherPanel);
+    await clickTile(otherPanel, 0);
+    await otherPanel.count(1, 1);
+    for (let i = 0; i < 3; i++) {
+      await otherPanel.click('#smaller');
+    }
+    await checkDownloadingBadge(otherPanel, true);
+    await otherPanel.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+    });
+    await checkDownloadingBadge(otherPanel, true);
+    await otherPanel.send('Emulation.setEmulatedMedia', { features: [] });
+    await resetZoom(otherPanel);
     await otherPanel.click('#fullscreen');
     assert.ok(await otherPanel.inspect(`document.querySelector('#loading').getBoundingClientRect().bottom ===
       document.querySelector('header').getBoundingClientRect().bottom`));
@@ -2303,6 +2347,7 @@ test(
     for (const action of ['Cancel', 'Escape']) {
       await otherPanel.click('.tile');
       await duplicatePrompt(otherPanel, false);
+      assert.ok(await otherPanel.inspect('!!document.querySelector(".tile .saved") && !document.querySelector(".downloading")'));
       assert.ok(await panel.inspect('!document.querySelector("#confirm-duplicates").open'));
       assert.equal(f.active.size, 0);
       if (action === 'Cancel') {
@@ -2314,6 +2359,7 @@ test(
         'declined on-demand download');
       await otherPanel.count(0, 1);
       assert.equal(await otherPanel.summary(), '0 selected · 1 saved · 0 failed');
+      assert.ok(await otherPanel.inspect('!!document.querySelector(".tile:enabled .saved")'));
       assert.equal(await otherPanel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed'), 'false');
       assert.equal(f.active.size, 0);
     }
@@ -2622,17 +2668,36 @@ test(
     await twinPanel.click('.tile');
     await downloadAgain(twinPanel);
     await twinPanel.click('.tile');
-    await twinPanel.count(1, 28);
+    await twinPanel.count(2, 28);
     await until(() => f.active.size === 2, 'two on-demand transfers');
     assert.ok(await twinPanel.inspect('document.querySelector("#loading").checkVisibility()'));
     assert.deepEqual(f.hits.slice().sort(), [100, 101]);
     assert.ok(await twinPanel.inspect('!document.querySelector("dialog").open'));
     await twinPanel.click('#advanced-mode');
-    await twinPanel.count(0, 28);
+    await twinPanel.count(2, 28);
+    await twinPanel.click('#refresh');
+    await until(() => twinPanel.inspect('!document.querySelector("#none").disabled && document.querySelectorAll(".tile:disabled .downloading").length === 2'),
+      'mode change and refresh keep both images locked');
+    await twinPanel.click('#all');
+    await twinPanel.count(28, 28);
+    await twinPanel.click('#none');
+    await twinPanel.count(2, 28);
+    await twinPanel.click('.post input');
+    await twinPanel.count(14, 28);
+    await twinPanel.click('.post input');
+    await twinPanel.count(2, 28);
+    await dragTiles(twinPanel, 0, 1, ctrl);
+    await twinPanel.count(2, 28);
+    await dragTiles(twinPanel, 2, 3, 0);
+    await twinPanel.count(4, 28);
+    await twinPanel.click('#none');
+    await twinPanel.count(2, 28);
+    assert.deepEqual(f.hits.slice().sort(), [100, 101]);
+    t.diagnostic('Downloading thumbnails stayed selected through clicks, drags, mode changes and bulk actions.');
     assert.ok(await downloadOverGrid(twinPanel));
     assert.ok(await footerFits(twinPanel));
     assert.ok(await twinPanel.inspect('document.querySelector("#loading").checkVisibility()'));
-    // Include both in-flight downloads in the new batch selection.
+    // Only the five unlocked thumbnails should change.
     await twinPanel.inspect('[...document.querySelectorAll(".tile")].slice(0, 7).forEach(tile => tile.click())');
     await twinPanel.count(7, 28);
     for (const release of f.active.values()) release();
@@ -2708,6 +2773,11 @@ test(
     });
     await until(() => f.active.has(103), 'new image from overlapping drag');
     assert.deepEqual(f.hits, [102, 103]);
+    await twinPanel.click('#advanced-mode');
+    await twinPanel.count(1, 29);
+    await twinPanel.click('#advanced-mode');
+    assert.ok(await twinPanel.inspect('!document.querySelector("#confirm-on-demand").open'));
+    await twinPanel.count(1, 29);
     f.active.get(103)();
     await until(async () => await twinPanel.summary() === '0 selected · 4 saved · 0 failed', 'drag completed');
     assert.ok(await twinPanel.inspect('!document.querySelector("dialog[open], .tile[aria-pressed=true]")'));

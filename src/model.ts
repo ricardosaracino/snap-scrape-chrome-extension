@@ -64,7 +64,7 @@ export interface Item extends Media {
   selected: boolean;
   isGif?: boolean;
   thumbnailIsFile?: boolean;
-  result?: Result;
+  result?: Result | 'downloading';
   reason?: string;
 }
 
@@ -146,7 +146,7 @@ export type ResultUpdate = {
   type: 'result';
   session: string;
   key: string;
-  result?: Result | 'declined';
+  result?: Item['result'] | 'declined';
   reason?: string;
 };
 

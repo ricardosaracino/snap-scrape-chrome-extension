@@ -143,6 +143,38 @@ it('clears only successful batch items and keeps new selections through a rescan
   expect(gallery.selection()).toEqual([saved, skipped, pending, added]);
 });
 
+it('protects downloads from bulk, post and range selections until they finish', () => {
+  const gallery = new Gallery();
+  gallery.merge([post('A', 3)]);
+  const [active, retry, other] = gallery.groups.get('A')!.images;
+  const update = { type: 'result', session: 'feed' } as const;
+  gallery.select({ type: 'select', keys: [active.key], selected: true });
+  for (const key of [active.key, retry.key]) {
+    gallery.applyResult({ ...update, key, result: 'downloading' });
+  }
+  gallery.merge([post('A', 3)]);
+  for (const scope of [{}, { post: 'A' }, { keys: [active.key, retry.key, other.key] }]) {
+    gallery.select({ type: 'select', ...scope, selected: true });
+    expect(gallery.selection()).toEqual([active.key, other.key]);
+    gallery.select({ type: 'select', ...scope, selected: false });
+    expect(gallery.selection()).toEqual([active.key]);
+  }
+  gallery.applyResult({ ...update, key: active.key, result: 'saved' });
+  gallery.applyResult({ ...update, key: retry.key, result: 'failed' });
+  expect(gallery.selection()).toEqual([]);
+  gallery.select({ type: 'select', selected: true });
+  expect(gallery.selection()).toEqual([active.key, retry.key, other.key]);
+});
+
+it.each(['failed', 'skipped'] as const)('reports a repeated %s result so a pending retry unlocks', (result) => {
+  const gallery = new Gallery();
+  gallery.merge([post('A', 1)]);
+  const [item] = gallery.groups.get('A')!.images;
+  const update = { type: 'result', session: 'feed', key: item.key, result, reason: 'Unavailable' } as const;
+  gallery.applyResult(update);
+  expect(gallery.applyResult(update)).toMatchObject({ previous: result, clearSelection: false });
+});
+
 it('deselects declined duplicates without replacing a badge or changing other picks', () => {
   const gallery = new Gallery();
   gallery.autoSelect = true;

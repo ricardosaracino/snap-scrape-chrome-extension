@@ -65,10 +65,11 @@ it('recovers identical unnamed starts by their assigned filenames, never by sear
   const search = vi.fn(async ({ id }) => structuredClone(files.filter((file) => !id || id === file.id)));
   const changed = vi.fn();
   const determining = vi.fn();
+  const sendMessage = vi.fn(async () => true);
   const ignored = { addListener: vi.fn() };
   vi.stubGlobal('chrome', {
     storage: { session },
-    tabs: { onRemoved: ignored },
+    tabs: { onRemoved: ignored, sendMessage },
     action: { onClicked: ignored },
     runtime: { id: 'snap-scrape', onMessage: ignored, onInstalled: ignored, sendMessage: async () => undefined },
     downloads: {
@@ -94,6 +95,11 @@ it('recovers identical unnamed starts by their assigned filenames, never by sear
         expect((await stores.forTab(tabId).load())!.entries[0]).toMatchObject({
           state: 'transferring', downloadId: tabId === 5 ? 41 : 42,
         });
+        expect(sendMessage).toHaveBeenCalledWith(
+          tabId,
+          expect.objectContaining({ type: 'result', session: 's', key: 'shared', result: 'downloading' }),
+          { documentId: 'doc' + tabId },
+        );
       }
     });
   } finally {

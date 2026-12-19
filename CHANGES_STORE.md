@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A spinner marks each image being downloaded. It stays selected until the download finishes or stops, even when you use Deselect All.
+
 ## [0.2.0] - Draft
 
 - GIFs are hidden by default. Turn off Ignore GIFs to include them.

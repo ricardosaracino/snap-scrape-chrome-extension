@@ -159,7 +159,7 @@ async function downloadPicks(keys: string[]) {
 
   pendingPicks++;
 
-  enable();
+  grid.setPending(keys, true);
 
   const started = await request<boolean>({
     type: 'begin',
@@ -174,6 +174,7 @@ async function downloadPicks(keys: string[]) {
   enable();
 
   if (!started && target?.source.revision === revision) {
+    grid.setPending(keys, false);
     grid.notify('Could not start download. Try selecting again.');
   }
 }

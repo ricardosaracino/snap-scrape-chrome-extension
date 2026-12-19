@@ -474,6 +474,7 @@ export class Queue {
         if (isLive(entry)) {
           this.active.add(entry);
           this.pool.reserve(entry, this);
+          this.effects.report(batch, entry, 'downloading');
         }
       }
 
@@ -629,6 +630,12 @@ export class Queue {
     for (const entry of finished) {
       if (entry.state === 'skipped' && entry.duplicateSelection !== undefined) {
         this.effects.report(batch, entry, 'declined');
+      } else if (
+        entry.state === 'cancelled' &&
+        (entry.attemptedAt !== undefined || entry.downloadId !== undefined)
+      ) {
+        // Only dispatched entries have an in-progress badge to clear.
+        this.effects.report(batch, entry);
       } else if (entry.state === 'saved' || entry.state === 'failed' || entry.state === 'skipped') {
         this.effects.report(batch, entry, entry.state);
       }
@@ -837,8 +844,6 @@ export class Queue {
         return;
       }
 
-      this.effects.report(batch, entry);
-
       if (batch.mode === 'parallel') {
         this.urls.set(entry, url);
       }
@@ -846,6 +851,8 @@ export class Queue {
       if (this.closed || this.stopRequested === batch.id) {
         return;
       }
+
+      this.effects.report(batch, entry, 'downloading');
 
       const start = this.effects.start(url, filename(entry));
 

@@ -1045,7 +1045,8 @@ it('refills parallel slots while a status lookup and another ID checkpoint are s
   await h.queue.changed(2, { state: 'complete', mime: 'image/png' });
   await h.queue.changed(99, { state: 'interrupted', error: 'USER_CANCELED' });
   expect(h.queue.status()).toMatchObject({ active: 12, saved: 2, failed: 0, cancelling: false });
-  expect(report.mock.calls.filter(([, entry, result]) => entry.key === first.key && result)).toHaveLength(1);
+  expect(report.mock.calls.filter(([, entry]) => entry.key === first.key).map(([, , result]) => result))
+    .toEqual(['downloading', 'saved']);
   expect(h.batch().entries.find((entry) => entry.downloadId === 2)?.format).toBe('png');
   const saved = (await store.load())!.entries.find((entry) => entry.downloadId === 2)!;
   expect(saved.state).toBe('saved');
@@ -1323,6 +1324,16 @@ it('cancels pending resolutions, active transfers and late starts, then allows a
   await answerDuplicates(h.queue, true);
   await wait(() => expect(h.queue.status()).toBeNull());
   expect(h.starts).toHaveLength(25);
+});
+
+it('clears active download badges on cancellation without touching pending files', async () => {
+  const h = harness();
+  await h.queue.begin(target, ['active', 'pending'], 'sequential');
+  await wait(() => expect(h.outputs.get('active')).toBe('downloading'));
+  expect(h.outputs.has('pending')).toBe(false);
+  await h.queue.cancel(h.queue.status()!.id);
+  expect([...h.outputs.entries()]).toEqual([['active', undefined]]);
+  expect(h.queue.status()).toBeNull();
 });
 
 it('recovers ambiguous Chrome starts and never restarts a cancelled batch', async () => {

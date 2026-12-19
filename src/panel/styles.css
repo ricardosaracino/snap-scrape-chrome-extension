@@ -567,6 +567,11 @@ body:has(#advanced-mode:checked) #viewport {
   outline-color: var(--text);
 }
 
+.tile:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
 .tile img {
   width: 100%;
   height: 100%;
@@ -632,7 +637,8 @@ body:has(#advanced-mode:checked) #viewport {
   stroke-width: 3.5;
 }
 
-.saved {
+.saved,
+.downloading {
   z-index: 1;
   gap: 0.25em;
   padding: 0.45em 0.7em 0.45em 0.5em;
@@ -643,10 +649,38 @@ body:has(#advanced-mode:checked) #viewport {
   line-height: 1;
 }
 
-.saved svg {
+.saved svg,
+.downloading svg {
   width: 1.3em;
   height: 1.3em;
   stroke-width: 2;
+}
+
+.downloading svg {
+  color: var(--primary);
+  stroke-width: 3;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .downloading svg {
+    animation: spin 800ms linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@container (width < 144px) {
+  .downloading {
+    padding: 0.45em;
+  }
+
+  .downloading span {
+    display: none;
+  }
 }
 
 .skipped {
@@ -665,12 +699,14 @@ body:has(#advanced-mode:checked) #viewport {
     font-size: 10px;
   }
 
-  .saved {
+  .saved,
+  .downloading {
     gap: 2px;
     padding: 4px;
   }
 
-  .saved svg {
+  .saved svg,
+  .downloading svg {
     width: 12px;
     height: 12px;
   }

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- Active downloads show a fuchsia spinner and **Downloading…** on the thumbnail. Small thumbnails show just the spinner. The indicator stays still when reduced motion is enabled.
+
+### Fixed
+
+- Downloading images stay selected during clicks, range selections, drags, whole-post changes and **Deselect All**. Other thumbnails remain available. The lock follows active downloads across mode changes, panel refreshes and worker restarts.
+- Successful saves still deselect automatically. Failed, skipped and cancelled downloads unlock, and declining another copy keeps the original **Saved** badge.
+
 ## [0.2.0] - Draft
 
 ### Added

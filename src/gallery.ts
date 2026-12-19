@@ -114,7 +114,7 @@ export class Gallery {
       for (const key of keys) {
         const item = this.items.get(key);
 
-        if (item) {
+        if (item && item.result !== 'downloading') {
           item.selected = selected;
         }
       }
@@ -125,7 +125,9 @@ export class Gallery {
     const items = post ? (this.groups.get(post)?.images ?? []) : this.items.values();
 
     for (const item of items) {
-      item.selected = selected;
+      if (item.result !== 'downloading') {
+        item.selected = selected;
+      }
     }
   }
 
@@ -133,7 +135,11 @@ export class Gallery {
 
     const item = this.items.get(key);
 
-    if (!item || (item.result === result && item.reason === reason)) {
+    // A retry can fail or be skipped for the same reason before reaching Chrome.
+    // The panel still needs that result to release the pending selection.
+    const retryResult = result === 'failed' || result === 'skipped';
+
+    if (!item || (!retryResult && item.result === result && item.reason === reason)) {
       return;
     }
 
