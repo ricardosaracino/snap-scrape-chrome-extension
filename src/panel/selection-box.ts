@@ -22,7 +22,7 @@ export function bindSelectionBox(
       down.pointerType !== 'mouse' ||
       down.button !== 0 ||
       !(down.target instanceof Element) ||
-      down.target.closest('label, #message, .gallery-controls, .open-photo') ||
+      down.target.closest('label, #message, .gallery-controls, .download-controls, .open-photo') ||
       !viewport.querySelector('.tile')
     ) {
       return;

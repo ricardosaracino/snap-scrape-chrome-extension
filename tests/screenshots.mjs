@@ -132,7 +132,9 @@ async function capture(context) {
     await mouse(panel, 'mouseReleased', point);
   }
 
+  await click('#options');
   await click('#advanced-mode');
+  await click('#close-options');
   await click('.post input', 1);
   await click('.tile', 0);
   await click('.tile', 1);
@@ -151,7 +153,8 @@ async function capture(context) {
     await click('#options');
     assert.ok(await panel.inspect(`document.querySelector('#options-menu:popover-open') &&
       document.querySelector('#ignore-gifs:checked') &&
-      !document.querySelector('#options-menu input:checked:not(#ignore-gifs)')`));
+      document.querySelector('#advanced-mode:checked') &&
+      !document.querySelector('#options-menu input:checked:not(#advanced-mode, #ignore-gifs)')`));
     await panelScreenshot('settings');
     return;
   }

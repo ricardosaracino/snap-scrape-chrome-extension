@@ -2,17 +2,8 @@
 
 body {
   --gallery-border: 1px solid rgb(255 255 255 / 13%);
-  --download-height: 40px;
-  --download-bottom: 10px;
   height: 100dvh;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
-}
-
-h1 {
-  font-size: 23px;
-  letter-spacing: -0.65px;
 }
 
 h2 {
@@ -20,43 +11,7 @@ h2 {
   letter-spacing: -0.35px;
 }
 
-header {
-  grid-area: 1 / 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 3px 12px;
-  padding: 10px 14px 5px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-header .heading {
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  column-gap: 6px;
-}
-
-.panel-controls {
-  margin-left: auto;
-  color: var(--secondary);
-  gap: 3px;
-}
-
-#summary {
-  color: #d4d4d8;
-  font-size: clamp(14px, 2.7vw + 2px, 16px);
-  font-variant-numeric: tabular-nums;
-  text-wrap: balance;
-}
-
-#summary span {
-  white-space: nowrap;
-}
-
 .heading,
-.panel-controls,
-.advanced-mode,
 .post,
 #options-menu label {
   display: flex;
@@ -67,29 +22,22 @@ header .heading {
   justify-content: space-between;
 }
 
-.advanced-mode {
-  gap: 8px;
-  cursor: pointer;
-}
-
-.advanced-mode:has(:disabled) {
-  color: var(--secondary);
-  cursor: default;
-}
-
-.gallery-controls {
+.gallery-controls,
+.download-controls {
   position: sticky;
-  top: 5px;
   left: 0;
   z-index: 1;
   display: flex;
-  align-items: flex-start;
   justify-content: flex-end;
-  gap: var(--toolbar-gap);
-  /* Neither overlay takes up space in the scrolling gallery. */
-  height: 0;
   padding-inline: 14px 24px;
   pointer-events: none;
+}
+
+.gallery-controls {
+  top: 5px;
+  align-items: flex-start;
+  gap: var(--toolbar-gap);
+  height: 0;
 }
 
 .actions {
@@ -123,15 +71,22 @@ header .heading {
 .actions {
   display: flex;
   align-items: center;
-  background: rgb(0 0 0 / 85%);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 2px 6px #0004;
   pointer-events: auto;
 }
 
 #sticky-post label,
 .actions,
-#download {
+#summary,
+#retry {
+  background: rgb(0 0 0 / 85%);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 2px 6px #0004;
+}
+
+#sticky-post label,
+.actions,
+#summary,
+.download-actions button {
   border: var(--gallery-border);
   border-radius: 999px;
 }
@@ -239,25 +194,16 @@ svg {
   color: var(--text);
 }
 
-body:has(#fullscreen[aria-pressed='true']) :is(header, footer),
-#fullscreen[aria-pressed='true'] .expand,
-#fullscreen[aria-pressed='false'] .restore {
-  display: none;
-}
-
 #options {
   anchor-name: --options;
-  margin-right: 5px;
 }
 
-#close,
 #close-options,
 #dismiss {
   color: var(--secondary);
   margin-right: -5px;
 }
 
-#close svg,
 #close-options svg,
 #dismiss svg,
 .close-photo svg {
@@ -316,18 +262,13 @@ body:has(#options-menu:popover-open) #options {
 }
 
 #loading {
-  grid-area: 1 / 1;
-  align-self: end;
+  position: fixed;
+  inset: 0 0 auto;
   z-index: 2;
   pointer-events: none;
   height: 3px;
   overflow: hidden;
   background: var(--border);
-}
-
-body:has(#fullscreen[aria-pressed='true']) #loading {
-  grid-row: 2;
-  align-self: start;
 }
 
 #loading[hidden] {
@@ -359,13 +300,11 @@ body:has(#fullscreen[aria-pressed='true']) #loading {
   }
 }
 
-#viewport,
-#download {
-  grid-area: 2 / 1;
-}
-
 #viewport {
   --toolbar-gap: 16px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   position: relative;
   user-select: none;
   overflow: auto;
@@ -375,25 +314,56 @@ body:has(#fullscreen[aria-pressed='true']) #loading {
   scrollbar-color: var(--primary) var(--ink);
 }
 
+#viewport > * {
+  flex: none;
+}
+
 #rows :is(button, input) {
   scroll-margin-top: 45px;
 }
 
-body:has(#advanced-mode:checked) #viewport {
-  /* Let the last row scroll clear of the floating button. */
-  padding-bottom: calc(var(--download-height) + var(--download-bottom));
+/* After the last row so it can scroll clear even when the controls wrap. */
+.download-controls {
+  bottom: 0;
+  margin-top: auto;
+  padding-bottom: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+#summary {
+  margin-right: auto;
+  padding: 8px 13px;
+  pointer-events: auto;
+  color: #d4d4d8;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+}
+
+#summary span {
+  white-space: nowrap;
+}
+
+.download-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.download-actions button {
+  pointer-events: auto;
+  height: 40px;
 }
 
 #download {
   background: #000000cc;
   color: var(--primary);
-  place-self: end;
-  z-index: 1;
   width: 156px;
-  height: var(--download-height);
   gap: 5px;
   padding: 5px 10px 5px 4px;
-  margin: 0 32px var(--download-bottom) 0;
   font-size: 18px;
   font-weight: 700;
 }
@@ -406,10 +376,6 @@ body:has(#advanced-mode:checked) #viewport {
   width: 28px;
   height: 28px;
   stroke-width: 2.5;
-}
-
-#download:disabled {
-  pointer-events: none;
 }
 
 #message {
@@ -712,11 +678,12 @@ body:has(#advanced-mode:checked) #viewport {
   }
 }
 
-footer {
+.about {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 14px 7px;
+  margin: 6px 10px 0;
+  padding: 8px 0 2px;
   border-top: 1px solid var(--surface);
 }
 
@@ -725,6 +692,7 @@ footer {
   padding-block: 6px;
   color: #d4d4d8;
   font-size: 13px;
+  font-weight: 400;
   text-wrap: balance;
   text-decoration: none;
 }
@@ -784,12 +752,12 @@ body:has(#advanced-mode:not(:checked)) #download {
 #retry,
 .confirmation [value='continue'] {
   gap: 10px;
-  height: 38px;
   font-size: 16px;
   font-weight: 700;
 }
 
 .confirmation [value='continue'] {
+  height: 38px;
   background: var(--primary);
   color: var(--ink);
   padding: 0 18px;
@@ -800,25 +768,8 @@ body:has(#advanced-mode:not(:checked)) #download {
 }
 
 #retry {
-  width: 110px;
-  overflow: hidden;
-  border: 1px solid var(--primary);
+  padding-inline: 14px;
   color: var(--primary);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  #retry {
-    transition: width 150ms ease,
-    opacity 150ms ease,
-    background-color 120ms ease;
-  }
-
-  @starting-style {
-    #retry {
-      width: 0;
-      opacity: 0;
-    }
-  }
 }
 
 dialog,
@@ -834,9 +785,10 @@ dialog,
 
 #options-menu {
   margin: 0;
-  inset: calc(anchor(--options bottom, 42px) + 8px) 14px auto auto;
+  inset: calc(anchor(--options bottom, 40px) + 12px) 14px auto auto;
   width: min(360px, calc(100% - 28px));
   max-height: calc(100dvh - 64px);
+  overscroll-behavior: contain;
   padding: 8px;
   font-size: 15px;
   font-weight: 600;
@@ -849,7 +801,7 @@ dialog,
 #options-menu label {
   gap: 14px;
   justify-content: space-between;
-  padding: 10px;
+  padding: 8px 10px;
   border-radius: 8px;
   cursor: pointer;
 }
@@ -933,7 +885,8 @@ progress::-webkit-progress-value {
     --toolbar-gap: 12px;
   }
 
-  .gallery-controls {
+  .gallery-controls,
+  .download-controls {
     padding-inline: 9px 7px;
   }
 
@@ -950,14 +903,6 @@ progress::-webkit-progress-value {
 }
 
 @media (max-width: 430px) {
-  header {
-    font-size: 13px;
-  }
-
-  h1 {
-    font-size: 20px;
-  }
-
   .post label {
     font-size: 15px;
   }
@@ -967,7 +912,7 @@ progress::-webkit-progress-value {
   }
 
   #retry {
-    width: 58px;
+    padding-inline: 12px;
     font-size: 14px;
   }
 
@@ -977,11 +922,8 @@ progress::-webkit-progress-value {
 }
 
 @media (max-width: 380px) {
-  header {
-    column-gap: 6px;
-  }
-
   #summary {
+    padding-inline: 10px;
     font-size: 13px;
   }
 
@@ -989,7 +931,8 @@ progress::-webkit-progress-value {
     --toolbar-gap: 10px;
   }
 
-  .gallery-controls {
+  .gallery-controls,
+  .download-controls {
     padding-inline: 6px 4px;
   }
 
@@ -1023,7 +966,8 @@ progress::-webkit-progress-value {
     --toolbar-gap: 9px;
   }
 
-  .gallery-controls {
+  .gallery-controls,
+  .download-controls {
     padding-inline: 5px 2px;
   }
 
@@ -1039,20 +983,5 @@ progress::-webkit-progress-value {
 
   .actions svg {
     width: 18px;
-  }
-}
-
-@media (max-width: 335px) {
-  #options {
-    margin-right: 0;
-  }
-
-  .advanced-mode {
-    gap: 4px;
-  }
-
-  footer {
-    gap: 4px;
-    padding-inline: 8px;
   }
 }

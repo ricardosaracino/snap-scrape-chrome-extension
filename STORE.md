@@ -44,17 +44,17 @@ Open Snap Scrape from the Chrome toolbar to see images from the current tab in a
 
 Snap Scrape checks for matching download links across tabs. If an image is already downloading or you saved it recently in this Chrome session, choose Download again or skip the duplicates and keep the new images. Your choice applies to one selection.
 
-Prefer to review first? Turn on Batch Mode. Pick individual photos or use Select All and Deselect All. On X and Twitter, photos fill one continuous grid. On pages with post headings, click a heading to select the whole post. Check the selected count, then click Download. Images discovered later wait for the next batch.
+Prefer to review first? Open Settings and turn on Batch Mode. Pick individual photos or use Select All and Deselect All. On X and Twitter, photos fill one continuous grid. On pages with post headings, click a heading to select the whole post. Check the selected count, then click Download. Images discovered later wait for the next batch.
 
 On supported X and Twitter feeds, click the paired arrows to turn Scroll sync on or off. When enabled, scroll the feed or the gallery and the other follows. Pause over a thumbnail or focus it with Tab to bring its post into view. Keep scrolling down at the end of the gallery to load more photos.
 
 Open on X works with or without Scroll sync. Click the arrow at the bottom right of a thumbnail to view the photo without downloading it. Click another thumbnail’s arrow to switch photos, or click × on the active thumbnail to return to the feed.
 
-On other pages, scroll the source page to find more images. Refresh rescans the page while keeping your place. Each tab has its own gallery and selection. New panels use your last choices for zoom, Full screen and Scroll sync until you restart Chrome. Existing tabs keep their own views.
+On other pages, scroll the source page to find more images. Refresh rescans the page while keeping your place. Each tab has its own gallery and selection. New panels use your last choices for zoom and Scroll sync until you restart Chrome. Existing tabs keep their own views.
 
 Resize thumbnails with the minus and plus buttons, or hold Ctrl and scroll over the gallery. Scroll up to zoom in or down to zoom out. Press Ctrl + 0 in the panel to reset to 100%. If a thumbnail is wider than the panel, hold Shift and scroll to move left or right.
 
-Click Full screen beside Refresh to hide the panel header and footer. Click it again to bring them back.
+The gallery fills the panel. Use the three dots at the top right to open Settings and the arrow beside them to close the panel. Selection and download counts stay at the bottom left.
 
 Snap Scrape skips images under 500 pixels wide or tall by default. Open Settings to include smaller images, start from the bottom, or create a folder for each author. In Batch Mode you can also select new images automatically and download one file at a time. A white checkmark and “Saved” confirm each download. Skipping another copy keeps that badge. Orange triangles mark size or availability issues. Red crosses mark failures. Retry downloads only the failed images.
 
@@ -102,10 +102,10 @@ No Snap Scrape account, payment or credentials are needed. Use a normal web page
 
 1. Open **Snap Scrape** from the toolbar. Leave **Batch Mode** off. Click one thumbnail and wait for the **✓ Saved** badge.
 2. Widen the panel. Hold **Ctrl** and scroll over the grid, down to zoom out and up to zoom in. Once a thumbnail fills the width, narrow the panel and use **Shift + scroll** to move left or right. Press **Ctrl + 0** in the panel to reset to 100%. Click **Refresh** to rescan the page.
-3. Turn on **Batch Mode**. Select two more images. The count at the top left changes, and the files wait for you to click **Download**.
+3. Open **Settings** with the three dots at the top right, turn on **Batch Mode** and close Settings. Select two more images. The count at the bottom left changes, and the files wait for you to click **Download**.
 4. Open **Settings** with the three dots at the top right. Enable **Sequential download** and **Folder per handle**, then close Settings. Click **Download** at the lower right. Check the **✓ Saved** badges and the author folder in Chrome’s downloads. Each filename includes a 15-digit local timestamp (`yyMMddHHmmssfff`).
 5. Check that the selected count drops to zero and the pink outlines disappear. Select those two images again and click **Download**. In **Download again?**, choose **Skip duplicates**. The images should deselect and keep their saved badges, with no new files in Chrome’s downloads. If the site rotates signed URLs, use a page with stable image links for this check.
-6. Close and reopen the panel in the same tab. The saved badges should still be there with zero images selected. Click **Private by design** at the bottom right to open the offline privacy policy.
+6. Close and reopen the panel in the same tab. The saved badges should still be there with zero images selected. Open **Settings** and click **Private by design** to open the offline privacy policy.
 7. Restart Chrome and open Snap Scrape again. **Ignore small images** and **Ignore GIFs** should be on. Batch Mode and the other settings should be off.
 
 To check the optional X controls, open a timeline or Media grid in a new tab. Verify that the panel and feed scroll independently. Click the paired arrows to enable **Scroll sync**. Scroll the feed and check that the gallery follows the photos in view. Scroll the panel to move the feed, then pause over a thumbnail to reveal its post. Turn off **Scroll sync**. Click **Open on X** (↗) on two different posts in turn. The second photo should replace the first. Click **×** on the active thumbnail to return to the feed. The gallery should keep its selection and scroll position, with no new download.
@@ -116,4 +116,4 @@ To check the optional X controls, open a timeline or Media grid in a new tab. Ve
 - Check that the public policy URL opens while signed out, is linked from the project homepage, and has a working contact method. The bundled policy and a local file path cannot serve as the dashboard URL.
 - Confirm the listing language, content rating, distribution regions and visibility. The build uses no payment flow. Do not list a support page that is still empty.
 - Upload only the ZIP in the [Developer Dashboard](https://chrome.google.com/webstore/devconsole). Review the declarations and distribution choices before [submitting for review](https://developer.chrome.com/docs/webstore/publish).
-- For a later upload, increase the [manifest version number](https://developer.chrome.com/docs/webstore/prepare) and match it in `package.json` and `package-lock.json`. [Regenerate both sets of screenshots](README.md#regenerate-screenshots) when the interface or footer version changes.
+- For a later upload, increase the [manifest version number](https://developer.chrome.com/docs/webstore/prepare) and match it in `package.json` and `package-lock.json`. [Regenerate both sets of screenshots](README.md#regenerate-screenshots) when the interface or extension version changes.

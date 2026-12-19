@@ -50,7 +50,7 @@ async function checkStickyPost(panel) {
       document.elementFromPoint((box.right + tools.left) / 2, box.top + 10).closest('#rows') !== null;
   })()`), 'the sticky selector leaves the gallery accessible between the two toolbars');
 
-  await panel.click('#advanced-mode');
+  await panel.toggleOptions('#advanced-mode');
   assert.equal(await panel.inspect('document.querySelector("#sticky-post").innerText'), 'Mountain escapes');
   assert.ok(await panel.inspect(`(() => {
     const post = document.querySelector('#sticky-post label');
@@ -63,7 +63,7 @@ async function checkStickyPost(panel) {
   assert.equal(onDemand.title, '');
   assert.deepEqual(await scroll(33), { ...onDemand, first: 1 });
   assert.deepEqual(await scroll(34), { ...onDemand, first: 0, title: 'Mountain escapes' });
-  await panel.click('#advanced-mode');
+  await panel.toggleOptions('#advanced-mode');
   assert.ok(await panel.inspect('document.querySelector("#sticky-post input").checkVisibility()'));
 
   await clickTile(panel, 0);
@@ -101,9 +101,9 @@ async function checkStickyPost(panel) {
   await panel.size(318);
   await until(() => panel.inspect('document.querySelector(".tiles").children.length === 1'), 'one column');
   assert.ok(await titleFits('#sticky-post'), 'the sticky heading fits after narrowing the panel');
-  await panel.click('#advanced-mode');
+  await panel.toggleOptions('#advanced-mode');
   assert.ok(await titleFits('#sticky-post'), 'the pinned title uses the extra space when Batch Mode is off');
-  await panel.click('#advanced-mode');
+  await panel.toggleOptions('#advanced-mode');
   await scroll(0);
   assert.ok(await titleFits('.post'), 'the original heading also clears the toolbar');
   await panel.size(720);
@@ -228,16 +228,15 @@ async function resetZoom(panel) {
   }
 }
 
-async function checkView(panel, size, fullscreen) {
-  assert.deepEqual(await panel.inspect(`[
-    document.querySelector('.tile').offsetWidth,
-    document.querySelector('#fullscreen').ariaPressed,
-    document.querySelector('header').checkVisibility(),
-    document.querySelector('footer').checkVisibility(),
-  ]`), [size, String(fullscreen), !fullscreen, !fullscreen]);
+async function checkView(panel, size) {
+  // On open or reopen the rows can arrive before Chrome's first resize applies the saved zoom.
+  await until(() => panel.inspect(`document.querySelector('.tile')?.offsetWidth === ${size}`),
+    `thumbnail size of ${size} px`);
+  assert.ok(await panel.inspect(`!document.querySelector('header, footer, #fullscreen') &&
+    document.querySelector('#viewport').getBoundingClientRect().height === innerHeight`));
 }
 
-async function checkFullScreenProgress(panel, label) {
+async function checkPinnedProgress(panel, label) {
   assert.deepEqual(await panel.inspect(`(() => {
     const bar = document.querySelector('#loading');
     const box = bar.getBoundingClientRect();
@@ -853,7 +852,7 @@ test(
     assert.equal((await panels()).length, 0);
     let panel = await open();
     const options = (panel) => panel.inspect(
-      '[...document.querySelectorAll("#options-menu input")].map(control => control.checked)',
+      '[...document.querySelectorAll("#options-menu input:not(#advanced-mode)")].map(control => control.checked)',
     );
     const defaultOptions = [false, false, false, true, true, false];
     const withSmallImages = [false, false, false, false, true, false];
@@ -866,15 +865,16 @@ test(
     await panel.toggleOptions('#ignore-small');
     await panel.count(0, 50);
     assert.equal(
-      await panel.inspect('document.querySelectorAll("header #advanced-mode, .actions :is(#smaller,#larger,#fullscreen,#refresh)").length'),
+      await panel.inspect('document.querySelectorAll(".actions :is(#smaller,#larger,#refresh,#options,#close)").length'),
       5,
     );
     assert.equal(await panel.summary(), '0 selected · 0 saved · 0 failed');
     assert.equal(await panel.inspect(`document.querySelectorAll('a[href="privacy.html"]').length`), 1);
-    assert.equal(await panel.inspect('document.querySelector("footer #privacy").href'),
+    assert.equal(await panel.inspect('document.querySelector("#options-menu #privacy").href'),
       `chrome-extension://${id}/privacy.html`);
     assert.ok(await panel.inspect('!document.querySelector("dialog[open]")'), 'the toolbar opens the gallery directly');
-    assert.equal(await panel.inspect('document.querySelector(".advanced-mode").innerText'), 'Batch Mode');
+    assert.ok(await panel.inspect(`document.querySelector('#options-menu input').id === 'advanced-mode' &&
+      document.querySelector('#advanced-mode').labels[0].textContent.trim().startsWith('Batch Mode')`));
     assert.ok(await panel.inspect('document.querySelector("#advanced-mode:enabled:not(:checked)") !== null'));
     assert.ok(await panel.inspect(`['#all', '#none', '.post input', '#download'].every(selector => {
       const el = document.querySelector(selector);
@@ -887,42 +887,40 @@ test(
     assert.ok(await panel.inspect('!document.querySelector("#retry").checkVisibility()'));
     assert.ok(await panel.inspect('!document.querySelector("#failures, .post small")'));
     assert.equal(await panel.inspect(
-      'document.querySelectorAll("header #options[aria-label=Settings][title=Settings] svg circle").length',
+      'document.querySelectorAll(".actions #options[aria-label=Settings][title=Settings] svg circle").length',
     ), 3);
     assert.equal(await panel.inspect('document.querySelector("#options").textContent.trim()'), '');
+    assert.ok(await panel.inspect(`document.querySelector(
+      '.actions #close[aria-label="Close panel"][title="Close panel"] svg'
+    )?.checkVisibility()`), 'the Close panel icon has a matching accessible name and tooltip');
     const manifestVersion = await worker.evaluate(() => chrome.runtime.getManifest().version);
-    assert.equal(await panel.inspect('document.querySelector("footer #version").innerText'), 'v' + manifestVersion);
-    assert.ok(await panel.inspect('!document.querySelector("header :is(#version, #privacy)")'));
+    assert.equal(await panel.inspect('document.querySelector("#options-menu #version").textContent'), 'v' + manifestVersion);
+    assert.ok(await panel.inspect(`['#version', '#privacy', '#advanced-mode'].every(id =>
+      !document.querySelector(id).checkVisibility())`), 'menu details stay hidden until Settings opens');
     assert.equal(await panel.inspect('document.querySelectorAll(".tools button:is(#all,#none)").length'), 2);
     assert.equal((await panels()).length, 1);
     await panel.size(900);
-    const headerFits = () => panel.inspect(`(() => {
-      const boxes = ['h1', '#options', '#close'].map(selector =>
-        document.querySelector('header ' + selector).getBoundingClientRect());
-      const middle = boxes[0].top + boxes[0].height / 2;
-      const summary = document.querySelector('#summary').getBoundingClientRect();
-      const mode = document.querySelector('.advanced-mode').getBoundingClientRect();
-      return summary.left === boxes[0].left && summary.right < mode.left &&
-        Math.abs(summary.top + summary.height / 2 - mode.top - mode.height / 2) < 1 &&
-        boxes.every((box, i) => box.width > 0 && box.right <= innerWidth &&
-          (!i || boxes[i - 1].right < box.left) && Math.abs(box.top + box.height / 2 - middle) < 1);
-    })()`);
     const galleryControlsFit = () => panel.inspect(`(() => {
       const grid = document.querySelector('#viewport').getBoundingClientRect();
       const pill = document.querySelector('.actions');
       const box = pill.getBoundingClientRect();
       const style = getComputedStyle(pill);
-      const ids = ['smaller', 'larger', 'fullscreen', 'refresh'];
+      const ids = ['smaller', 'larger', 'refresh', 'options', 'close'];
       if (document.querySelector('#advanced-mode').checked) {
         ids.splice(2, 0, 'all', 'none');
         const checkbox = document.querySelector('.post input');
         if (checkbox && checkbox.getBoundingClientRect().right > box.left) return false;
       }
       if (document.querySelector('#scroll-sync').checkVisibility()) {
-        ids.splice(ids.indexOf('fullscreen'), 0, 'scroll-sync');
+        ids.splice(ids.indexOf('refresh'), 0, 'scroll-sync');
       }
       const controls = ids.map(id => pill.querySelector('#' + id).getBoundingClientRect());
+      const refresh = getComputedStyle(pill.querySelector('#refresh svg'));
       return style.backgroundColor === 'rgba(0, 0, 0, 0.85)' && style.opacity === '1' &&
+        ['#options svg', '#close svg'].every(selector => {
+          const icon = getComputedStyle(pill.querySelector(selector));
+          return icon.color === refresh.color && icon.strokeWidth === refresh.strokeWidth;
+        }) &&
         style.border === '1px solid rgba(255, 255, 255, 0.13)' && parseFloat(style.borderRadius) >= box.height / 2 &&
         box.top - grid.top === 5 && box.left >= grid.left && box.right < grid.right &&
         box.right > grid.left + grid.width / 2 &&
@@ -930,21 +928,25 @@ test(
           button.right <= box.right && (!i || controls[i - 1].right <= button.left) &&
           Math.abs(button.top + button.height / 2 - box.top - box.height / 2) < 1);
     })()`);
-    const footerFits = (current) => current.inspect(`(() => {
-      const footer = document.querySelector('footer');
-      const privacy = footer.querySelector('#privacy');
-      const retry = footer.querySelector('#retry');
-      const controls = [footer.querySelector('#version')];
-      if (!retry.hidden) controls.push(retry);
-      controls.push(privacy);
-      const boxes = controls.map(el => el.getBoundingClientRect());
-      const middle = boxes[0].top + boxes[0].height / 2;
-      const padding = parseFloat(getComputedStyle(footer).paddingLeft);
-      return footer.getBoundingClientRect().bottom === innerHeight &&
-        privacy.innerText.trim() === 'Private by design' &&
-        boxes[0].left === padding && boxes.at(-1).right === innerWidth - padding &&
-        boxes.every((box, i) => box.width > 0 && (!i || boxes[i - 1].right < box.left) &&
-          Math.abs(box.top + box.height / 2 - middle) < 1);
+    const statusFits = (current) => current.inspect(`(() => {
+      const boxes = ['#summary', '#retry', '#download'].map(id => document.querySelector(id))
+        .filter(el => el.checkVisibility()).map(el => el.getBoundingClientRect());
+      return boxes.length > 0 && innerHeight - boxes.at(-1).bottom === 10 &&
+        boxes.every((box, i) => box.width > 0 && box.left >= 0 && box.right <= innerWidth &&
+          boxes.slice(0, i).every(prev => prev.right <= box.left || prev.bottom <= box.top));
+    })()`);
+    const settingsFit = () => panel.inspect(`(() => {
+      const menu = document.querySelector('#options-menu');
+      const box = menu.getBoundingClientRect();
+      const gap = box.top - document.querySelector('.actions').getBoundingClientRect().bottom;
+      const version = menu.querySelector('#version').getBoundingClientRect();
+      const privacy = menu.querySelector('#privacy');
+      const link = privacy.getBoundingClientRect();
+      return menu.matches(':popover-open') && menu.scrollWidth <= menu.clientWidth &&
+        box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && gap > 0 && gap < 20 &&
+        privacy.innerText.trim() === 'Private by design' && version.left > box.left &&
+        version.right < link.left && link.right < box.right && link.bottom <= box.bottom &&
+        menu.querySelector('#advanced-mode').checkVisibility();
     })()`);
     const downloadOverGrid = (current) => current.inspect(`(() => {
       const grid = document.querySelector('#viewport').getBoundingClientRect();
@@ -959,12 +961,12 @@ test(
         icon.width === 28 && icon.height === 28 &&
         style.backgroundColor === background && style.color === 'rgb(232, 121, 249)' &&
         style.border === '1px solid rgba(255, 255, 255, 0.13)' && parseFloat(style.borderRadius) >= box.height / 2 &&
-        grid.right - box.right === 32 &&
+        grid.right - box.right > 0 && grid.right - box.right <= 34 &&
         box.top > grid.bottom - grid.height / 2 && grid.bottom - box.bottom === 10;
     })()`);
-    assert.ok(await headerFits(), 'Settings and Close share a row with the title');
-    assert.ok(await footerFits(panel), 'the footer shows the version on the left and privacy on the right');
-    assert.ok(await galleryControlsFit(), 'Thumbnail size and Refresh sit over the top right of the gallery');
+    await checkView(panel, 160);
+    assert.ok(await statusFits(panel), 'counts float at the bottom of the gallery');
+    assert.ok(await galleryControlsFit(), 'the floating toolbar includes Settings and Close panel');
     await until(
       () => panel.inspect('document.querySelector(".tiles").children.length===5'),
       'five columns in a wide panel',
@@ -972,10 +974,9 @@ test(
     assert.ok(await panel.inspect('document.querySelector("#loading").checkVisibility()'));
     assert.equal(await panel.inspect('document.querySelector("main").ariaBusy'), 'true');
     await panel.screenshot('loading-wide');
-    await panel.click('#fullscreen');
-    await checkFullScreenProgress(panel, 'Loading images');
+    await checkPinnedProgress(panel, 'Loading images');
     await panel.inspect('document.querySelector("#viewport").scrollTop = 120');
-    await checkFullScreenProgress(panel, 'Loading images');
+    await checkPinnedProgress(panel, 'Loading images');
     f.firstThumbnail.resolve();
     await until(
       () => panel.inspect('!document.querySelector("#loading").checkVisibility()'),
@@ -983,7 +984,6 @@ test(
     );
     assert.equal(await panel.inspect('document.querySelector("#viewport").scrollTop'), 120);
     await panel.inspect('document.querySelector("#viewport").scrollTop = 0');
-    await panel.click('#fullscreen');
     await panel.size(720);
     await until(
       () => panel.inspect('document.querySelector(".tiles").children.length===4'),
@@ -999,10 +999,11 @@ test(
     await panel.screenshot('gallery');
     await panel.click('#options');
     assert.equal(await panel.inspect('document.querySelector("#options-title").innerText'), 'Settings');
-    assert.ok(await panel.inspect('!document.querySelector("#options-menu :is(#privacy, #version)")'));
+    assert.ok(await settingsFit(), 'Settings shows Batch Mode, the extension version and privacy link');
     await panel.screenshot('settings-default');
-    await panel.click('#close-options');
     await panel.click('#advanced-mode');
+    assert.ok(await settingsFit(), 'the menu stays anchored as the toolbar gains selection controls');
+    await panel.click('#close-options');
     await panel.count(0, 50);
     assert.ok(await panel.inspect(`['#all', '#none', '.post input', '#download'].every(selector =>
       document.querySelector(selector).checkVisibility())`));
@@ -1082,22 +1083,19 @@ test(
       3500,
     );
     await panel.screenshot('narrow');
-    assert.ok(await headerFits(), 'header controls fit on one line at 318 px');
+    await checkView(panel, 160);
     assert.ok(await galleryControlsFit(), 'gallery controls fit in one pill at 318 px');
-    assert.ok(await footerFits(panel), 'the full footer fits at 318 px');
+    assert.ok(await statusFits(panel), 'the counts and Download fit at 318 px');
     assert.ok(await downloadOverGrid(panel), 'the icon stays over the grid at 318 px');
     await checkThumbnailSize(panel);
     await panel.click('#options');
     assert.ok(await panel.inspect('document.querySelector("#options-menu").matches(":popover-open")'));
     assert.deepEqual(await options(panel), [true, false, false, false, true, false]);
-    assert.ok(await panel.inspect(`(() => {
-      const menu = document.querySelector("#options-menu").getBoundingClientRect();
-      const gap = menu.top - document.querySelector("#options").getBoundingClientRect().bottom;
-      return menu.x >= 0 && menu.right <= innerWidth && menu.bottom <= innerHeight && gap > 0 && gap < 20;
-    })()`));
+    assert.ok(await settingsFit(), 'Settings fits below the toolbar at 318 px');
     await panel.screenshot('settings');
     await panel.escape();
     assert.ok(await panel.inspect('!document.querySelector("#options-menu").matches(":popover-open")'));
+    await panel.click('#options');
     assert.match(await panel.inspect('document.querySelector("#privacy").ariaLabel'), /privacy policy/i);
     assert.ok(await panel.inspect('document.querySelector("#privacy svg").checkVisibility()'));
     const privacyLink = await center(panel, '#privacy');
@@ -1122,41 +1120,37 @@ test(
     await policyTab.close();
     await until(async () => (await activeTabId()) === tabId, 'return to the gallery tab');
     await panel.count(49, 50);
-    assert.ok(
-      await panel.inspect(
-        'document.body.scrollWidth<=innerWidth && document.querySelector("footer").scrollWidth<=innerWidth',
-      ),
-    );
+    if (await panel.inspect('document.querySelector("#options-menu").matches(":popover-open")')) {
+      await panel.escape();
+    }
+    assert.ok(await panel.inspect('document.body.scrollWidth <= innerWidth'));
     assert.equal(await panel.inspect('document.querySelector(".tiles").children.length'), 1);
     await panel.inspect('document.querySelector("main").scrollTop=400');
-    for (const active of [true, false]) {
-      const point = await center(panel, '#fullscreen');
-      await mouse(panel, 'mousePressed', point);
-      await mouse(panel, 'mouseReleased', point);
-      assert.deepEqual(await panel.inspect(`(() => {
-        const button = document.querySelector('#fullscreen');
-        const grid = document.querySelector('#viewport');
-        return {
-          pressed: button.ariaPressed, title: button.title,
-          expand: button.querySelector('.expand').checkVisibility(),
-          restore: button.querySelector('.restore').checkVisibility(),
-          header: document.querySelector('header').checkVisibility(),
-          footer: document.querySelector('footer').checkVisibility(),
-          fullHeight: grid.getBoundingClientRect().height === innerHeight,
-          scrollTop: grid.scrollTop,
-        };
-      })()`), {
-        pressed: String(active),
-        title: active ? 'Exit full screen (show header and footer)' : 'Full screen (hide header and footer)',
-        expand: !active, restore: active, header: !active, footer: !active,
-        fullHeight: active, scrollTop: 400,
-      });
-      assert.ok(await galleryControlsFit());
-      assert.ok(await downloadOverGrid(panel));
-      await panel.count(49, 50);
-    }
-    assert.ok(await headerFits() && await footerFits(panel));
-    t.diagnostic('Full screen hid and restored the header and footer while keeping the selection and scroll position.');
+    await panel.click('#options');
+    assert.ok(await settingsFit(), 'the menu is anchored to the toolbar after scrolling');
+    await panel.click('#close-options');
+    await checkView(panel, 160);
+    assert.equal(await panel.inspect('document.querySelector("main").scrollTop'), 400);
+    assert.ok(await galleryControlsFit());
+    assert.ok(await downloadOverGrid(panel));
+    assert.ok(await statusFits(panel));
+    await panel.count(49, 50);
+    await panel.size(280, 420);
+    await panel.click('#options');
+    await panel.inspect('document.querySelector("#privacy").scrollIntoView({ block: "end" })');
+    assert.ok(await settingsFit(), 'the version and privacy link are reachable in a short panel');
+    await panel.escape();
+    await panel.click('#options');
+    assert.ok(await panel.inspect(`(() => {
+      const menu = document.querySelector('#options-menu').getBoundingClientRect();
+      const mode = document.querySelector('#advanced-mode').getBoundingClientRect();
+      return document.querySelector('#options-menu').scrollTop === 0 &&
+        mode.top > menu.top && mode.bottom < menu.bottom;
+    })()`), 'reopening Settings brings Batch Mode back into view');
+    await panel.escape();
+    await panel.size(318);
+    assert.equal(await panel.inspect('document.querySelector("main").scrollTop'), 400);
+    t.diagnostic('Settings opened over the full-height gallery while preserving the selection and scroll position.');
     await page.evaluate(() => {
       const post = document.querySelector('article');
       const clone = document.importNode(post, true);
@@ -1558,16 +1552,16 @@ test(
     );
 
     assert.equal(await panel.summary(), '2 selected · 0 saved · 1 failed');
-    assert.ok(await footerFits(panel), 'Retry leaves the footer links visible');
+    assert.ok(await statusFits(panel), 'Retry fits beside Download');
     await panel.size(280);
-    assert.ok(await footerFits(panel), 'Retry fits beside the version at 280 px');
+    assert.ok(await statusFits(panel), 'Retry and Download fit at 280 px without covering the counts');
     assert.ok(await galleryControlsFit(), 'gallery controls fit in one pill at 280 px');
     assert.ok(await downloadOverGrid(panel), 'Download stays over the grid when Retry appears');
     await panel.size(320);
     assert.ok(await panel.inspect(`(() => {
       const retry = document.querySelector('#retry');
       return retry.checkVisibility() && !retry.disabled &&
-        document.querySelector('#download').getBoundingClientRect().bottom < retry.getBoundingClientRect().top &&
+        retry.getBoundingClientRect().right < document.querySelector('#download').getBoundingClientRect().left &&
         retry.getBoundingClientRect().right <= innerWidth;
     })()`));
     await panel.click('.tile:has(.failed)');
@@ -1603,13 +1597,13 @@ test(
     await resetZoom(panel);
 
     await panel.click('#none');
-    await panel.click('#advanced-mode');
+    await panel.toggleOptions('#advanced-mode');
     await replaceSource('/missing-again.jpg');
     await panel.click('.tile:has(.saved)');
     await until(() => panel.inspect('document.querySelector("#retry:enabled")?.checkVisibility()'), 'on-demand failure');
     assert.equal(await panel.summary(), '1 selected · 0 saved · 1 failed');
     assert.ok(await panel.inspect('!document.querySelector("#download").checkVisibility()'));
-    assert.ok(await footerFits(panel), 'Retry fits beside the version in on-demand mode');
+    assert.ok(await statusFits(panel), 'Retry and the counts fit in on-demand mode');
     await replaceSource('/file/64.jpg');
     await panel.click('#retry');
     await until(() => f.active.has(64), 'on-demand retry');
@@ -1619,8 +1613,8 @@ test(
     await panel.count(0, 2);
     assert.equal(await panel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed'), 'false');
     assert.ok(await panel.inspect('!document.querySelector("#retry").checkVisibility()'));
-    assert.ok(await footerFits(panel), 'the footer stays visible after a successful retry');
-    await panel.click('#advanced-mode');
+    assert.ok(await statusFits(panel), 'the counts stay visible after a successful retry');
+    await panel.toggleOptions('#advanced-mode');
     await panel.count(0, 2);
     assert.equal(await panel.summary(), '0 selected · 1 saved · 0 failed');
     t.diagnostic('Retry cleared saved images and preserved unrelated selections in both download modes.');
@@ -1661,11 +1655,11 @@ test(
     // The only selected images are hidden by the size filter.
     await panel.toggleOptions('#ignore-small');
     await panel.count(0, 2);
-    await panel.click('#advanced-mode');
+    await panel.toggleOptions('#advanced-mode');
     assert.ok(await panel.inspect('document.querySelector("#confirm-on-demand").matches(":modal")'));
     await panel.click('#confirm-on-demand [value=continue]');
     await until(() => panel.inspect('!document.querySelector("#advanced-mode").checked'), 'clear hidden selections');
-    await panel.click('#advanced-mode');
+    await panel.toggleOptions('#advanced-mode');
     await panel.toggleOptions('#ignore-small');
     await panel.count(0, 4);
     await panel.click('#all');
@@ -2255,7 +2249,6 @@ test(
     await checkScrollSync(panel, true);
     await wheel(panel, 100, ctrl);
     await until(() => panel.inspect('document.querySelector(".tile").offsetWidth === 128'), 'smaller previews');
-    await panel.click('#fullscreen');
 
     // Host permissions alone must never open a panel or start scanning a second tab.
     const other = await context.newPage();
@@ -2291,12 +2284,8 @@ test(
     assert.equal(await scanned(), false);
     const otherPanel = await open(other, otherId);
     await otherPanel.count(0, 1);
-    // A new panel can populate its rows before the first resize applies its saved zoom.
-    await until(() => otherPanel.inspect('document.querySelector(".tile")?.offsetWidth === 128'),
-      'inherited thumbnail size in the new panel');
-    await checkView(otherPanel, 128, true);
+    await checkView(otherPanel, 128);
     await checkScrollSync(otherPanel, null);
-    await otherPanel.click('#fullscreen');
     await resetZoom(otherPanel);
     const timeline = 'https://x.com/home';
     await other.route(timeline, (route) => route.fulfill({ contentType: 'text/html', body: '<main></main>' }));
@@ -2307,9 +2296,8 @@ test(
     await otherPanel.click('#scroll-sync');
     await other.goto(otherUrl);
     await otherPanel.count(0, 1);
-    await checkView(otherPanel, 160, false);
+    await checkView(otherPanel, 160);
     assert.ok(await otherPanel.inspect('!document.querySelector("#advanced-mode").checked'));
-    await otherPanel.click('#fullscreen');
     await otherPanel.inspect(`(() => {
       const tile = document.querySelector('.tile');
       tile.click();
@@ -2317,7 +2305,7 @@ test(
     })()`);
     await otherPanel.count(1, 1);
     await until(() => f.active.has(69), 'new tab downloads its first selection on demand');
-    await checkFullScreenProgress(otherPanel, 'Downloading images');
+    await checkPinnedProgress(otherPanel, 'Downloading images');
     await checkDownloadingBadge(otherPanel);
     await clickTile(otherPanel, 0);
     await otherPanel.count(1, 1);
@@ -2331,9 +2319,7 @@ test(
     await checkDownloadingBadge(otherPanel, true);
     await otherPanel.send('Emulation.setEmulatedMedia', { features: [] });
     await resetZoom(otherPanel);
-    await otherPanel.click('#fullscreen');
-    assert.ok(await otherPanel.inspect(`document.querySelector('#loading').getBoundingClientRect().bottom ===
-      document.querySelector('header').getBoundingClientRect().bottom`));
+    await checkPinnedProgress(otherPanel, 'Downloading images');
     assert.ok(await otherPanel.inspect('!document.querySelector("dialog[open]")'));
     await otherPanel.toggleOptions('#ignore-small');
     await otherPanel.count(0, 0);
@@ -2363,7 +2349,7 @@ test(
       assert.equal(await otherPanel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed'), 'false');
       assert.equal(f.active.size, 0);
     }
-    await otherPanel.click('#advanced-mode');
+    await otherPanel.toggleOptions('#advanced-mode');
     await selectFeed(otherPanel, 1);
     t.diagnostic('A new tab started empty, downloaded on click, and opened Batch Mode with no manual selections.');
     assert.equal((await panels()).length, 2);
@@ -2389,17 +2375,16 @@ test(
     await page.bringToFront();
     await until(() => panel.inspect('!document.hidden && !document.querySelector("#download").disabled'), 'independent download available');
     assert.ok(await panel.inspect('!document.querySelector("dialog").open'));
-    await checkView(panel, 128, true);
+    await checkView(panel, 128);
     await worker.evaluate((tabId) => chrome.sidePanel.close({ tabId }), tabId);
     await until(async () => (await panels()).length === 1, 'first panel closed');
     panel = await open();
     await panel.count(2, 2);
-    await checkView(panel, 128, true);
+    await checkView(panel, 128);
     await checkScrollSync(panel, true);
-    await panel.click('#fullscreen');
     await resetZoom(panel);
     await panel.click('#scroll-sync');
-    t.diagnostic('New panels inherited zoom, full screen and scroll sync. Reopening restored the tab’s own view.');
+    t.diagnostic('New panels inherited zoom and scroll sync. Reopening restored the tab’s own view.');
     assert.deepEqual(await options(panel), withSmallImages);
     assert.deepEqual(await options(otherPanel), [false, true, true, false, false, true]);
     assert.ok(await panel.inspect('!document.querySelector("#download").disabled'));
@@ -2530,7 +2515,7 @@ test(
     let twinPanel = await open(twin, twinId);
     await twinPanel.size(400);
     await twinPanel.count(0, 28);
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     await selectFeed(twinPanel, 28);
     const stale = await twinPanel.inspect(`(async () => {
       const [{ documentId }] = await chrome.scripting.executeScript({ target: { tabId: ${twinId} }, func: () => true });
@@ -2642,11 +2627,11 @@ test(
     t.diagnostic('Identical image URLs received unique names. Only the uncancelled tab saved a file.');
 
     f.reset();
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     await twinPanel.count(0, 28);
     assert.ok(await twinPanel.inspect('!document.querySelector("dialog[open]")'));
     assert.ok(await twinPanel.inspect('!document.querySelector("#download").checkVisibility()'));
-    assert.ok(await footerFits(twinPanel));
+    assert.ok(await statusFits(twinPanel));
     assert.ok(await twinPanel.inspect('document.querySelector("#download").disabled'));
     assert.ok(await twinPanel.inspect('document.querySelector("#auto-select").disabled'));
     assert.equal(f.hits.length, 0);
@@ -2673,7 +2658,7 @@ test(
     assert.ok(await twinPanel.inspect('document.querySelector("#loading").checkVisibility()'));
     assert.deepEqual(f.hits.slice().sort(), [100, 101]);
     assert.ok(await twinPanel.inspect('!document.querySelector("dialog").open'));
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     await twinPanel.count(2, 28);
     await twinPanel.click('#refresh');
     await until(() => twinPanel.inspect('!document.querySelector("#none").disabled && document.querySelectorAll(".tile:disabled .downloading").length === 2'),
@@ -2695,7 +2680,7 @@ test(
     assert.deepEqual(f.hits.slice().sort(), [100, 101]);
     t.diagnostic('Downloading thumbnails stayed selected through clicks, drags, mode changes and bulk actions.');
     assert.ok(await downloadOverGrid(twinPanel));
-    assert.ok(await footerFits(twinPanel));
+    assert.ok(await statusFits(twinPanel));
     assert.ok(await twinPanel.inspect('document.querySelector("#loading").checkVisibility()'));
     // Only the five unlocked thumbnails should change.
     await twinPanel.inspect('[...document.querySelectorAll(".tile")].slice(0, 7).forEach(tile => tile.click())');
@@ -2715,7 +2700,7 @@ test(
     f.reset();
     await twinPanel.toggleOptions('#auto-select', '#sequential');
     const manualOptions = await options(twinPanel);
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     await twinPanel.count(5, 28);
     assert.ok(await twinPanel.inspect('document.querySelector("#confirm-on-demand").matches(":modal")'));
     assert.equal(await twinPanel.inspect('document.querySelector("#on-demand-message").textContent'),
@@ -2729,7 +2714,7 @@ test(
     assert.equal(await progress(twinPanel), null);
     assert.deepEqual(f.hits, []);
 
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     await twinPanel.escape();
     await until(() => twinPanel.inspect('!document.querySelector("dialog[open]")'), 'dismissed confirmation');
     await twinPanel.count(5, 28);
@@ -2737,7 +2722,7 @@ test(
     assert.equal(await progress(twinPanel), null);
     assert.deepEqual(f.hits, []);
 
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     // Continue also clears an image selected while the confirmation is open.
     await twin.evaluate((url) => {
       document.querySelector('article').insertAdjacentHTML('beforeend', `<img data-src="${url}file/128.jpg">`);
@@ -2752,7 +2737,7 @@ test(
     assert.equal(await progress(twinPanel), null);
     assert.deepEqual(f.hits, []);
 
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     await twinPanel.click('#refresh');
     await until(() => twinPanel.inspect('!document.querySelector("#all").disabled'), 'refreshed manual selection');
     await twinPanel.count(0, 29);
@@ -2763,7 +2748,7 @@ test(
     t.diagnostic('Leaving Batch Mode cleared all selections without starting any downloads.');
 
     // A transfer can finish while the next on-demand selection is still being drawn.
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     await clickTile(twinPanel, 2);
     await until(() => f.active.has(102), 'on-demand transfer before dragging');
     await dragTiles(twinPanel, 2, 3, 0, async () => {
@@ -2773,23 +2758,22 @@ test(
     });
     await until(() => f.active.has(103), 'new image from overlapping drag');
     assert.deepEqual(f.hits, [102, 103]);
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     await twinPanel.count(1, 29);
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     assert.ok(await twinPanel.inspect('!document.querySelector("#confirm-on-demand").open'));
     await twinPanel.count(1, 29);
     f.active.get(103)();
     await until(async () => await twinPanel.summary() === '0 selected · 4 saved · 0 failed', 'drag completed');
     assert.ok(await twinPanel.inspect('!document.querySelector("dialog[open], .tile[aria-pressed=true]")'));
-    await twinPanel.click('#advanced-mode');
+    await twinPanel.toggleOptions('#advanced-mode');
     await twinPanel.count(0, 29);
     t.diagnostic('Saved images cleared during an overlapping drag without downloading a second copy.');
 
     // Relaunch the same profile so persistent preferences would be visible.
     await twinPanel.toggleOptions('#bottom-up', '#handle-folder');
     await twinPanel.click('#larger');
-    await twinPanel.click('#fullscreen');
-    await checkView(twinPanel, 192, true);
+    await checkView(twinPanel, 192);
     const defaults = await worker.evaluate(() => chrome.storage.session.get(['bottom-up', 'ignore-small', 'ignore-gifs', 'handle-folder']));
     const [, , bottomUp, ignoreSmall, ignoreGifs, handleFolder] = await options(twinPanel);
     assert.deepEqual(defaults, {
@@ -2844,7 +2828,7 @@ test(
     assert.deepEqual(await options(freshPanel), defaultOptions);
     await freshPanel.toggleOptions('#ignore-small');
     await freshPanel.count(0, 50);
-    await checkView(freshPanel, 160, false);
+    await checkView(freshPanel, 160);
     assert.equal(await freshPanel.inspect('document.querySelector("#advanced-mode").checked'), false);
     assert.equal(await freshPanel.inspect('localStorage.length'), 0);
     assert.deepEqual(await persistentData(), { local: [], sync: [], databases: [] });
@@ -2866,7 +2850,7 @@ test(
     await freshPanel.count(0, 2);
     await freshPanel.click('.tile');
     await until(async () => await freshPanel.summary() === '0 selected · 1 saved · 0 failed', 'GIF allowed on click');
-    await freshPanel.click('#advanced-mode');
+    await freshPanel.toggleOptions('#advanced-mode');
     await freshPanel.click('#all');
     await freshPanel.count(2, 2);
     await freshPanel.toggleOptions('#ignore-gifs');

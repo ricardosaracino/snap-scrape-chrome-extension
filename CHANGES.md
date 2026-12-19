@@ -2,23 +2,18 @@
 
 ## Unreleased
 
-### Added
-
-- Active downloads show a fuchsia spinner and **Downloading…** on the thumbnail. Small thumbnails show just the spinner. The indicator stays still when reduced motion is enabled.
-
-### Fixed
-
-- Downloading images stay selected during clicks, range selections, drags, whole-post changes and **Deselect All**. Other thumbnails remain available. The lock follows active downloads across mode changes, panel refreshes and worker restarts.
-- Successful saves still deselect automatically. Failed, skipped and cancelled downloads unlock, and declining another copy keeps the original **Saved** badge.
-
 ## [0.2.0] - Draft
 
 ### Added
 
 - **Ignore GIFs** is on by default in both download modes. It hides recognized GIFs from the gallery and skips GIFs identified from the original link or Chrome’s response without stopping other downloads. Turn it off in Settings to include GIFs.
+- Active downloads show a fuchsia spinner and **Downloading…** on the thumbnail. Small thumbnails show just the spinner. The indicator stays still when reduced motion is enabled.
 
 ### Improved
 
+- The gallery fills the side panel. **Settings** and **Close panel** float beside **Refresh** and share its fuchsia styling. A right arrow inside a panel outline identifies **Close panel**.
+- **Batch Mode** is the first switch in **Settings**. The extension version and **Private by design** link appear at the bottom of the menu.
+- Selection and download counts float at the bottom left. **Retry** and **Download** share the lower right and move below the counts on narrow panels. The last row can scroll clear of the controls.
 - Saved thumbnails now have a light fuchsia tint. The selection border still shows which images are selected for download.
 - Before starting a batch or a multi-image drag, Snap Scrape checks the entire selection for saved images and known duplicate links. The shorter **Download again?** prompt appears before the first transfer and confirms that new images will be saved. The choice applies only to that selection.
 - The current post name stays pinned beside the gallery controls after its heading scrolls out of view in either mode. The checkbox and whole-post selection remain available only in **Batch Mode**.
@@ -27,20 +22,27 @@
 
 ### Fixed
 
-- The progress bar stays pinned to the top of the gallery in **Full screen** while images load or download. It stays in place as you scroll and leaves the gallery at full height.
-- **Deselect All** now clears the current selection and preserves **Select new images**. When the setting is on, only newly discovered images are selected automatically.
+- The progress bar stays pinned to the top of the gallery while images load or download, even as you scroll.
+- Reopening **Settings** on a short panel brings **Batch Mode** back into view without changing the gallery’s scroll position.
+- Downloading images stay selected during clicks, range selections, drags, whole-post changes and **Deselect All**. The lock follows active downloads across mode changes, panel refreshes and worker restarts. Failed, skipped and cancelled downloads unlock.
+- **Deselect All** clears every selection except active downloads and preserves **Select new images**. When the setting is on, only newly discovered images are selected automatically.
 - Snap Scrape now deselects each successfully saved image in both download modes, including after a retry. This also works if you switch modes, change the size filter, drag across thumbnails, refresh the gallery, or close the panel during a download. Saved badges and unrelated selections stay intact.
 - Choosing **Cancel**, **Skip duplicates**, or **Escape** in the duplicate prompt deselects only the declined copies. Existing badges stay visible, and new downloads continue.
 - Each click or drag uses its own image filters and **Folder per handle** setting, even while an earlier download is running.
 - Overlapping selections keep separate duplicate prompts. A drag that includes an active download and one saved image still asks before saving another copy.
 - Fixed a timeout when the Chrome Web Store screenshot script switched from the final gallery screenshot to rendering the extension icon.
 
+### Removed
+
+- Removed the panel header, footer and **Full screen** toggle. Each tab still remembers its zoom and scroll sync settings.
+
 ### Technical Changes
 
 - Save the initial queue and its pending duplicate decision together so a worker restart cannot bypass the prompt.
 - Check GIFs when Chrome first reports the file type, including before filename assignment and during recovery.
-- Add regression tests for duplicate prompts, queue recovery, filter changes, saved selections, pinned headings and full-screen progress.
-- Refresh the guide and store screenshots for version 0.2.0 and resolve existing formatting issues without changing project rules.
+- Add regression tests for duplicate prompts, queue recovery, filter changes, active and saved selections, pinned headings, download progress and the floating controls on narrow panels.
+- Refresh the guide and Chrome Web Store screenshots for the full-height gallery and updated Settings menu.
+- Restore consistent formatting across source files and configuration files using the existing release checks.
 
 ## [0.1.0] - Draft
 

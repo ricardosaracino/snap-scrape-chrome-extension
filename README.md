@@ -4,7 +4,7 @@ Snap Scrape collects images from the current tab in Chrome’s side panel. Click
 
 [Install](#install-from-source) · [Gallery controls](#gallery-controls) · [Batch Mode](#batch-mode) · [Settings](#settings) · [Duplicates](#duplicate-downloads) · [Development](#development) · [Store release](#chrome-web-store-release) · [Privacy](#privacy) · [License](#license)
 
-![Chrome showing a photo gallery beside Snap Scrape. A drag box covers eight Alpine Light thumbnails and the header reads 8 selected, 0 saved, 0 failed.](assets/screenshots/default-drag.png)
+![Chrome showing a photo gallery beside Snap Scrape. A drag box covers eight Alpine Light thumbnails and the bottom left shows 8 selected, 0 saved, 0 failed.](assets/screenshots/default-drag.png)
 
 ## Install from source
 
@@ -23,7 +23,7 @@ Each tab gets its own gallery, selection and download queue. [Duplicate detectio
 
 ## Gallery controls
 
-**New tabs start with Batch Mode off.** Clicking an unselected thumbnail starts a download immediately. During a drag, the count at the top left previews the selection. Release the mouse to download the newly selected images or press **Escape** to cancel the drag.
+**New tabs start with Batch Mode off.** Clicking an unselected thumbnail starts a download immediately. During a drag, the count at the bottom left previews the selection. Release the mouse to download the newly selected images or press **Escape** to cancel the drag.
 
 A **Downloading…** badge and fuchsia outline mark each active download. Small thumbnails show just the spinner. Active images stay selected through clicks, drags, **Deselect All** and mode changes. You can still select other images.
 
@@ -31,7 +31,7 @@ In both modes, Snap Scrape deselects each image when Chrome confirms the save. T
 
 By default, Snap Scrape ignores GIFs and images under **500 px in either dimension**. Turn off **Ignore GIFs** or **Ignore small images** in [Settings](#settings) to include them. Both filters apply independently.
 
-Scroll the **side panel** to browse images. The controls at the top right of the grid stay in place. Scroll the **source page** to discover more images. On [X and Twitter](#browsing-x-and-twitter), you can turn on **Scroll sync** to scroll both together.
+The gallery fills the side panel. Scroll to browse images while the controls float at the top right and progress stays visible along the top edge. Scroll the **source page** to discover more images. On [X and Twitter](#browsing-x-and-twitter), you can turn on **Scroll sync** to scroll both together.
 
 When a post heading scrolls out of view, its name stays pinned beside the gallery controls. In **Batch Mode**, the pinned heading also has a checkbox for selecting the whole post.
 
@@ -47,14 +47,15 @@ When a post heading scrolls out of view, its name stays pinned beside the galler
 | **Shift + scroll** over the grid | Scroll up to move left or down to move right when a thumbnail is wider than the panel.                                                 |
 | **−** or **+**                   | Resize thumbnails in 32 px steps, from 64 px up to the panel width. Narrowing the panel keeps your zoom level.                         |
 | **Scroll sync** (paired arrows)  | Link the gallery and feed on supported X and Twitter pages. A slash through the arrows means sync is off.                              |
-| **Full screen** (four corners)   | Hide the panel header and footer. Click the inward-facing corners to bring them back.                                                  |
 | **Refresh** (circular arrow)     | Rescan the same feed while keeping the selection and scroll position.                                                                  |
+| **Settings** (three dots)        | Open the menu to change Batch Mode and download settings or view the extension version and privacy policy.                             |
+| **Close panel** (right arrow)    | Close Snap Scrape for this tab.                                                                                                        |
 
-Snap Scrape remembers **zoom**, **Full screen** and **Scroll sync** for each tab, even if you close and reopen its panel. New panels start with your last choice for each control. Restarting Chrome resets zoom to 100% and turns off Full screen and Scroll sync.
+Snap Scrape remembers **zoom** and **Scroll sync** for each tab, even if you close and reopen its panel. New panels start with your last choice for each control. Restarting Chrome resets zoom to 100% and turns off Scroll sync.
 
 ### Browsing X and Twitter
 
-On timelines, profiles, Media grids and searches, click the paired arrows beside **Full screen** to turn **Scroll sync** on or off. The button appears only when sync is available.
+On timelines, profiles, Media grids and searches, click the paired arrows beside **Refresh** to turn **Scroll sync** on or off. The button appears only when sync is available.
 
 With sync on, scrolling the feed brings the same posts into view in the gallery. When you scroll the gallery down, X follows the photo at the bottom right. Scroll up and X follows the photo at the top left. If you reverse direction, X gradually shifts between those photos as you scroll. Move the pointer to a thumbnail and pause, or focus it with **Tab**, to bring its post into view.
 
@@ -66,7 +67,7 @@ If X has unloaded a post, Snap Scrape tries its last known position. If the phot
 
 ## Batch Mode
 
-Turn on **Batch Mode** at the top right to build a separate selection. Downloads wait until you click **Download**. The **selected**, **saved** and **failed** counts stay visible above the grid.
+Open **Settings** (⋮) at the top right and turn on **Batch Mode**. Downloads wait until you click **Download**. The **selected**, **saved** and **failed** counts float at the bottom left of the gallery.
 
 1. Click individual thumbnails or drag to select a range. On pages with post headings, click a title or its checkbox to select the entire post. If any images in that post are selected, clicking the heading clears them.
 2. Use **Select All** to select every image found so far or **Deselect All** to clear the current selection. Both leave **Select new images** unchanged.
@@ -82,10 +83,11 @@ If you switch off Batch Mode with images selected, **Continue** clears the selec
 
 ## Settings
 
-Open **Settings** with the three vertical dots beside the panel’s close button. The first two switches are available in Batch Mode.
+Open **Settings** with the three vertical dots beside **Close panel**. Turn on **Batch Mode** to enable **Select new images** and **Sequential download**.
 
 | Setting                 | What changes when enabled                                                                                                   |
 |-------------------------|-----------------------------------------------------------------------------------------------------------------------------|
+| **Batch Mode**          | Lets you review your selection before clicking Download. When off, a click or drag starts downloading right away.           |
 | **Select new images**   | Automatically selects images discovered later in this feed. Existing selections stay unchanged.                             |
 | **Sequential download** | Waits for Chrome to finish each file before starting the next. A failure stops the batch. A skipped image lets it continue. |
 | **Bottom up**           | Starts with the last selected image and works back to the first, including within each post.                                |
@@ -122,7 +124,7 @@ Look at the top right of each thumbnail. Declining another copy leaves the previ
 
 - **✓ Saved** means Chrome confirmed the download. The thumbnail has a light fuchsia tint. Find the file in Chrome’s downloads. [See all seven saved photos](assets/store/04-saved.png).
 - An **orange triangle** marks a skipped image, such as a file below the size limit or a preview without an available original. Hover for the reason.
-- A **red cross** marks a failed download. Hover for details or click **Retry** in the footer to try just the failed images again.
+- A **red cross** marks a failed download. Hover for details or click **Retry** at the bottom of the gallery to try just the failed images again.
 
 In the **Downloading** dialog, **Cancel**, **Escape** or **×** stops active and queued downloads for that tab. Cancelling a transfer in Chrome also stops its batch. Completed files stay on disk.
 
@@ -156,7 +158,7 @@ Snap Scrape uses Chrome’s in-memory session storage for settings, active queue
 
 Restarting Chrome or disabling, reloading or updating the extension clears its session storage. Downloaded files and Chrome’s own download history and cache can remain.
 
-The extension version appears at the bottom left of the panel. For diagnostics, open `chrome://extensions`, click **service worker** on the Snap Scrape card and check **Console** for `[Snap Scrape]` messages. They include candidate counts, dimensions and reasons for skips or failures. Snap Scrape omits image URLs and download IDs from these messages.
+The extension version appears at the bottom of **Settings**. For diagnostics, open `chrome://extensions`, click **service worker** on the Snap Scrape card and check **Console** for `[Snap Scrape]` messages. They include candidate counts, dimensions and reasons for skips or failures. Snap Scrape omits image URLs and download IDs from these messages.
 
 ## Development
 
@@ -201,7 +203,7 @@ The [store submission guide](STORE.md) includes the description, artwork, permis
 
 Snap Scrape builds the gallery on your device. It has no backend, advertising or analytics. Chrome contacts image hosts directly to load previews and check image sizes, even before you save a file.
 
-Read the [Snap Scrape privacy policy](PRIVACY.md) for details on [local storage](PRIVACY.md#what-stays-on-your-device) and [Limited Use](PRIVACY.md#limited-use). To read it offline, click **Private by design** at the bottom right of the panel.
+Read the [Snap Scrape privacy policy](PRIVACY.md) for details on [local storage](PRIVACY.md#what-stays-on-your-device) and [Limited Use](PRIVACY.md#limited-use). To read it offline, open **Settings** and click **Private by design**.
 
 ## License
 

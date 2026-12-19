@@ -2,17 +2,17 @@
 
 ## Unreleased
 
-- A spinner marks each image being downloaded. It stays selected until the download finishes or stops, even when you use Deselect All.
-
 ## [0.2.0] - Draft
 
+- The gallery fills the panel. Post titles and progress stay visible as you scroll.
+- Open Settings for Batch Mode, the version and the privacy policy. Use the arrow beside Settings to close the panel.
+- Counts, Retry and a smaller Download button float at the bottom.
+- A spinner marks active downloads. These images stay selected until the download finishes or stops.
+- Saved images deselect automatically and keep a light fuchsia tint.
+- Review duplicates before a batch starts. Skip copies and keep new images.
 - GIFs are hidden by default. Turn off Ignore GIFs to include them.
-- Saved images deselect automatically and have a light fuchsia tint.
-- Review known duplicates before a batch starts. Skip copies and keep new images.
 - Each click or drag uses your current filters and folder settings.
-- Post titles stay pinned in both modes. Progress stays visible in full screen.
 - Deselect All keeps your Select new images setting.
-- The smaller Download button covers less of the gallery.
 
 ## [0.1.0] - Draft
 

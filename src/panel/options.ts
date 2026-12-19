@@ -7,13 +7,13 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
 
   const input = (id: string) => document.getElementById(id) as HTMLInputElement;
 
+  const menu = document.getElementById('options-menu')!;
+
   const sequential = input('sequential');
 
   const advancedMode = input('advanced-mode');
 
   const scrollSync = document.querySelector<HTMLButtonElement>('#scroll-sync')!;
-
-  const fullscreen = document.querySelector<HTMLButtonElement>('#fullscreen')!;
 
   const bottomUp = input('bottom-up');
 
@@ -30,7 +30,6 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
     ignoreSmall.id,
     ignoreGifs.id,
     handleFolder.id,
-    fullscreen.id,
     scrollSync.id,
     'zoom',
   ];
@@ -43,6 +42,14 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
   const key = tabId === undefined ? undefined : optionsKey(tabId);
 
   let values: PanelValues = {};
+
+  // Reset before the popover hides so Batch Mode is visible on the next open.
+  menu.onbeforetoggle = (event) => {
+
+    if (event.newState === 'closed') {
+      menu.scrollTop = 0;
+    }
+  };
 
   document.getElementById('size-description')!.textContent =
     `Skip images under ${minImageSize} px wide or tall.`;
@@ -78,31 +85,18 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
     }
   }
 
-  function bindToggle(button: HTMLButtonElement, update: (enabled: boolean) => void) {
-
-    update(values[button.id] === true);
-
-    button.onclick = () => {
-
-      const enabled = !values[button.id];
-
-      update(enabled);
-
-      save(button.id, enabled);
-    };
-  }
-
   function bindView() {
 
-    bindToggle(fullscreen, (enabled) => {
+    grid.setScrollSync(values[scrollSync.id] === true);
 
-      fullscreen.ariaPressed = String(enabled);
-      fullscreen.title = enabled
-        ? 'Exit full screen (show header and footer)'
-        : 'Full screen (hide header and footer)';
-    });
+    scrollSync.onclick = () => {
 
-    bindToggle(scrollSync, (enabled) => grid.setScrollSync(enabled));
+      const enabled = !values[scrollSync.id];
+
+      grid.setScrollSync(enabled);
+
+      save(scrollSync.id, enabled);
+    };
 
     const zoom = typeof values.zoom === 'number' ? values.zoom : undefined;
 
