@@ -2,10 +2,15 @@
 
 ## Unreleased
 
-- The smaller Download button leaves more of the gallery visible.
-- Thumbnails match the subtle white borders on the toolbars and Download button. Selected images keep their pink outline.
-- Deselect All now leaves your Select new images setting unchanged.
-- Batch Mode now deselects saved images so they stay out of your next batch. Select one again to save another copy.
+## [0.2.0] - Draft
+
+- GIFs are hidden by default. Turn off Ignore GIFs to include them.
+- Saved images deselect automatically and have a light fuchsia tint.
+- Review known duplicates before a batch starts. Skip copies and keep new images.
+- Each click or drag uses your current filters and folder settings.
+- Post titles stay pinned in both modes. Progress stays visible in full screen.
+- Deselect All keeps your Select new images setting.
+- The smaller Download button covers less of the gallery.
 
 ## [0.1.0] - Draft
 

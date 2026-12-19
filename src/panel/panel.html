@@ -60,8 +60,8 @@
     <span>Batch Mode</span>
     <input id="advanced-mode" class="switch" type="checkbox" role="switch" disabled=""/>
   </label>
-  <div id="loading" role="progressbar" aria-label="Loading images"></div>
 </header>
+<div id="loading" role="progressbar" aria-label="Loading images"></div>
 <main id="viewport" aria-label="Image gallery" aria-busy="true" aria-keyshortcuts="Control+0" tabindex="0">
   <div class="gallery-controls">
     <div id="sticky-post"></div>
@@ -171,6 +171,10 @@
   <label>
     <span>Ignore small images<small id="size-description"></small></span>
     <input id="ignore-small" class="switch" type="checkbox" role="switch" checked/>
+  </label>
+  <label>
+    <span>Ignore GIFs<small>Hide GIFs in the gallery and skip them when downloading.</small></span>
+    <input id="ignore-gifs" class="switch" type="checkbox" role="switch" checked/>
   </label>
   <label>
     <span>Folder per handle<small>Save each author’s images in a folder named after their handle.</small></span>

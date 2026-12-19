@@ -25,6 +25,23 @@ it('starts empty and Select all only includes images already discovered', () => 
   expect(gallery.selection().map((key) => gallery.items.get(key)!.id)).toEqual(['A1', 'A2']);
 });
 
+it('identifies GIF thumbnails and originals and clears the flag when a source changes', () => {
+  const gallery = new Gallery();
+  const group = post('A', 4);
+  const [file, query, preview, normal] = group.images;
+  file.thumbnail = 'https://photos.test/picture.GIF?token=abc';
+  query.thumbnail = 'https://photos.test/picture?format=gif&name=small';
+  preview.candidates = ['https://photos.test/full.gif'];
+  normal.thumbnail = 'https://photos.test/gifts.png?ref=other.gif';
+  gallery.merge([group]);
+  const images = gallery.groups.get('A')!.images;
+  expect(images.map((image) => !!image.isGif)).toEqual([true, true, true, false]);
+  gallery.select({ type: 'select', selected: true });
+  gallery.merge([post('A', 4)]);
+  expect(images.some((image) => image.isGif)).toBe(false);
+  expect(gallery.selection()).toHaveLength(4);
+});
+
 it('preserves selections and results when posts remount and earlier posts arrive', () => {
   const gallery = new Gallery();
   gallery.autoSelect = true;
@@ -126,13 +143,36 @@ it('clears only successful batch items and keeps new selections through a rescan
   expect(gallery.selection()).toEqual([saved, skipped, pending, added]);
 });
 
-it('keeps a batch selection when an earlier on-demand download completes', () => {
+it('deselects declined duplicates without replacing a badge or changing other picks', () => {
   const gallery = new Gallery();
-  gallery.merge([post('A', 1)]);
+  gallery.autoSelect = true;
+  gallery.merge([post('A', 4)]);
+  const [saved, otherTab, failed, pending] = gallery.selection();
+  const update = { type: 'result', session: 'feed' } as const;
+  gallery.applyResult({ ...update, key: saved, result: 'saved' });
+  gallery.applyResult({ ...update, key: failed, result: 'failed', reason: 'Unavailable' });
+  gallery.select({ type: 'select', keys: [saved], selected: true });
+  for (const key of [saved, otherTab, failed]) {
+    gallery.applyResult({ ...update, key, result: 'declined' });
+  }
+  gallery.merge([post('A', 4)]);
+  expect(gallery.selection()).toEqual([pending]);
+  expect(gallery.items.get(saved)?.result).toBe('saved');
+  expect(gallery.items.get(otherTab)?.result).toBeUndefined();
+  expect(gallery.items.get(failed)).toMatchObject({ result: 'failed', reason: 'Unavailable' });
+  expect(gallery.autoSelect).toBe(true);
+});
+
+it('clears a selection made while a download was running without changing other picks', () => {
+  const gallery = new Gallery();
+  gallery.merge([post('A', 2)]);
+  const [first, second] = gallery.groups.get('A')!.images;
+  gallery.applyResult({ type: 'result', session: 'feed', key: first.key, result: 'failed' });
+  gallery.applyResult({ type: 'result', session: 'feed', key: first.key });
   gallery.select({ type: 'select', selected: true });
-  const [key] = gallery.selection();
-  gallery.applyResult({ type: 'result', session: 'feed', key, onDemand: true, result: 'saved' });
-  expect(gallery.items.get(key)).toMatchObject({ selected: true, result: 'saved' });
+  gallery.applyResult({ type: 'result', session: 'feed', key: first.key, result: 'saved' });
+  expect(first).toMatchObject({ selected: false, result: 'saved' });
+  expect(gallery.selection()).toEqual([second.key]);
 });
 
 it('inserts a newly discovered neighbor ahead of unmounted later posts', () => {

@@ -19,13 +19,16 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
 
   const ignoreSmall = input('ignore-small');
 
+  const ignoreGifs = input('ignore-gifs');
+
   const handleFolder = input('handle-folder');
 
-  const switches = [sequential, bottomUp, ignoreSmall, handleFolder];
+  const switches = [sequential, bottomUp, ignoreSmall, ignoreGifs, handleFolder];
 
   const shared = [
     bottomUp.id,
     ignoreSmall.id,
+    ignoreGifs.id,
     handleFolder.id,
     fullscreen.id,
     scrollSync.id,
@@ -60,7 +63,7 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
       ? 'Start at the bottom of the preview and work up.'
       : 'Start at the top of the preview and work down.';
 
-    grid.filterSmall(ignoreSmall.checked);
+    grid.filterImages(ignoreSmall.checked, ignoreGifs.checked);
   }
 
   function save(id: string, value: boolean | number) {
@@ -158,6 +161,7 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
       mode: sequential.checked ? 'sequential' : 'parallel',
       options: {
         ignoreSmall: ignoreSmall.checked,
+        ignoreGifs: ignoreGifs.checked,
         bottomUp: bottomUp.checked,
         handleFolder: handleFolder.checked,
       },

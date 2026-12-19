@@ -7,8 +7,8 @@ import {
   webUrl,
   type PageRequest,
   type Resolution,
-  type Source,
   type Target,
+  type VerifiedSelection,
   type WorkerRequest,
 } from '../model';
 import { fingerprint, type Batch, type Entry } from './batch';
@@ -178,7 +178,6 @@ const queues = new TabQueues(stores, {
       type: 'result',
       session: batch.target.source.session,
       key: entry.key,
-      onDemand: batch.options?.onDemand,
       result,
       reason: entry.error,
     }).catch(() => undefined);
@@ -287,11 +286,13 @@ async function handle(tabId: number, request: WorkerRequest) {
         return false;
       }
 
-      const source = await page<Source | null>(target, {
+      const selection = await page<VerifiedSelection | null>(target, {
         type: 'verify',
         source: target.source,
         keys,
       });
+
+      const source = selection?.source;
 
       if (
         !source ||
@@ -306,7 +307,7 @@ async function handle(tabId: number, request: WorkerRequest) {
       source.url = '';
       source.feed = '';
 
-      return queue.begin({ ...target, source }, keys, mode, request.options);
+      return queue.begin({ ...target, source }, keys, mode, request.options, selection);
     }
   }
 }

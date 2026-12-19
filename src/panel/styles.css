@@ -21,7 +21,7 @@ h2 {
 }
 
 header {
-  position: relative;
+  grid-area: 1 / 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -115,7 +115,7 @@ header .heading {
   font-size: 15px;
 }
 
-#sticky-post label:hover {
+#sticky-post label:has(:enabled):hover {
   background: var(--surface);
 }
 
@@ -316,11 +316,18 @@ body:has(#options-menu:popover-open) #options {
 }
 
 #loading {
-  position: absolute;
-  inset: auto 0 0;
+  grid-area: 1 / 1;
+  align-self: end;
+  z-index: 2;
+  pointer-events: none;
   height: 3px;
   overflow: hidden;
   background: var(--border);
+}
+
+body:has(#fullscreen[aria-pressed='true']) #loading {
+  grid-row: 2;
+  align-self: start;
 }
 
 #loading[hidden] {
@@ -461,7 +468,7 @@ body:has(#advanced-mode:checked) #viewport {
   border-radius: 3px;
 }
 
-.post label:has(:disabled) {
+#viewport label:has(:disabled) {
   cursor: default;
 }
 
@@ -523,6 +530,7 @@ body:has(#advanced-mode:checked) #viewport {
 
 .tile {
   position: relative;
+  isolation: isolate;
   container-type: inline-size;
   width: var(--thumb);
   height: var(--thumb);
@@ -539,6 +547,10 @@ body:has(#advanced-mode:checked) #viewport {
   border: var(--gallery-border);
   border-radius: inherit;
   pointer-events: none;
+}
+
+.tile:has(> .saved)::after {
+  background: rgb(from var(--primary) r g b / 18%) padding-box;
 }
 
 .tile[aria-pressed='true']::after {
@@ -621,6 +633,7 @@ body:has(#advanced-mode:checked) #viewport {
 }
 
 .saved {
+  z-index: 1;
   gap: 0.25em;
   padding: 0.45em 0.7em 0.45em 0.5em;
   border-radius: 999px;
@@ -705,7 +718,7 @@ footer {
 }
 
 #retry[hidden],
-#rows input:disabled,
+#viewport input:disabled,
 body:has(#advanced-mode:not(:checked)) .tools,
 body:has(#advanced-mode:not(:checked)) #download {
   display: none;

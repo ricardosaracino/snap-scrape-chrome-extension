@@ -21,7 +21,12 @@ export interface Batch {
   mode: Mode;
   options?: DownloadOptions;
   cancelled: boolean;
-  selections: { end: number; allowDuplicates?: boolean }[];
+  selections: {
+    end: number;
+    options?: DownloadOptions;
+    allowDuplicates?: boolean;
+    inProgress?: boolean;
+  }[];
   duplicate?: Progress['duplicate'];
   entries: Entry[];
 }

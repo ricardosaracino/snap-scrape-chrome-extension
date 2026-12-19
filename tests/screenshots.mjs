@@ -150,7 +150,8 @@ async function capture(context) {
     await panelScreenshot('batch-mode');
     await click('#options');
     assert.ok(await panel.inspect(`document.querySelector('#options-menu:popover-open') &&
-      !document.querySelector('#options-menu input:checked')`));
+      document.querySelector('#ignore-gifs:checked') &&
+      !document.querySelector('#options-menu input:checked:not(#ignore-gifs)')`));
     await panelScreenshot('settings');
     return;
   }

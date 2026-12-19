@@ -43,8 +43,10 @@ type PostRow = { top: number; group: Group; images?: never };
 type Row = PostRow | { top: number; group?: never; images: Item[]; start: number; post?: PostRow };
 
 interface Preview {
+  box: DOMRect;
   mode: DragMode;
   hits: Set<string>;
+  excluded: Set<string>;
   initialCount: number;
 }
 
@@ -97,6 +99,8 @@ export class Grid {
   private previewSources?: (thumbnail: string) => string | undefined;
 
   private ignoreSmall = false;
+
+  private ignoreGifs = true;
 
   private filterFrame = 0;
 
@@ -567,7 +571,7 @@ export class Grid {
 
   hasManualSelection() {
 
-    return this.counts.selected > 0 || (this.ignoreSmall && this.data.selection().length > 0);
+    return this.counts.selected > 0 || (this.filtering && this.data.selection().length > 0);
   }
 
   clearManualSelection() {
@@ -586,7 +590,6 @@ export class Grid {
     this.autoSelect.disabled = enabled || this.scanning;
 
     this.recount();
-    this.renderStickyPost(this.viewport.scrollTop - this.canvas.offsetTop);
     this.update();
   }
 
@@ -605,17 +608,26 @@ export class Grid {
     return this.visible.filter((item) => item.result === 'failed').map((item) => item.key);
   }
 
-  filterSmall(enabled: boolean) {
+  private get filtering() {
 
-    if (enabled !== this.ignoreSmall) {
-      this.ignoreSmall = enabled;
+    return this.ignoreSmall || this.ignoreGifs;
+  }
+
+  filterImages(ignoreSmall: boolean, ignoreGifs: boolean) {
+
+    if (ignoreSmall !== this.ignoreSmall || ignoreGifs !== this.ignoreGifs) {
+      this.ignoreSmall = ignoreSmall;
+      this.ignoreGifs = ignoreGifs;
       this.layout();
     }
   }
 
   private hidden(item: Item) {
 
-    return this.ignoreSmall && item.thumbnailIsFile && isSmall(item.width, item.height);
+    return (
+      (this.ignoreGifs && item.isGif) ||
+      (this.ignoreSmall && item.thumbnailIsFile && isSmall(item.width, item.height))
+    );
   }
 
   startScan() {
@@ -657,6 +669,8 @@ export class Grid {
 
   feed(update: Feed, newFeed: boolean) {
 
+    const previousItems = this.data.items;
+
     if (update.reset) {
       this.hideToast();
       this.scanning = false;
@@ -690,6 +704,11 @@ export class Grid {
       this.data.groups.set(group.id, group);
 
       for (const item of group.images) {
+        // A refresh can disconnect the panel while a save completes.
+        if (item.result === 'saved' && previousItems.get(item.key)?.result !== 'saved') {
+          this.deselectItem(item.key);
+        }
+
         this.data.items.set(item.key, item);
       }
     }
@@ -714,6 +733,18 @@ export class Grid {
     }
   }
 
+  private deselectItem(key: string, batchSelected = false) {
+
+    // Use the selection active at completion, even if the download started in another mode.
+    const deselected = this.picks?.delete(key) ?? batchSelected;
+
+    if (deselected && this.selectionAnchor === key) {
+      this.selectionAnchor = undefined;
+    }
+
+    return deselected;
+  }
+
   result(update: ResultUpdate) {
 
     const change = this.data.applyResult(update);
@@ -722,25 +753,34 @@ export class Grid {
       return;
     }
 
-    const { item, previous, deselected } = change;
+    const { item, previous, clearSelection, wasSelected } = change;
 
-    if (deselected && this.selectionAnchor === item.key) {
-      this.selectionAnchor = undefined;
-    }
+    const deselected = clearSelection && this.deselectItem(item.key, wasSelected);
 
     if (this.hidden(item)) {
       return;
     }
 
-    if (deselected && !this.picks) {
+    if (this.preview && clearSelection) {
+      // The drag may include an image that was only selected in the preview.
+      this.preview.initialCount -= Number(deselected);
+      this.preview.excluded.add(item.key);
+      this.previewBox(this.preview.box, this.preview.mode);
+    } else if (deselected) {
       this.counts.selected--;
-      this.canvas.dataset.selected = String(this.counts.selected);
       this.update();
+    }
+
+    if (deselected) {
+      this.canvas.dataset.selected = String(this.preview?.initialCount ?? this.counts.selected);
     }
 
     if (previous !== item.result) {
       this.countResult(previous, -1);
       this.countResult(item.result, 1);
+    }
+
+    if (deselected || previous !== item.result) {
       this.enable();
     }
 
@@ -809,6 +849,8 @@ export class Grid {
     // Only visit intersecting rows, even when adding to thousands of existing picks.
     const hits = new Set<string>();
 
+    const excluded = this.preview?.excluded ?? new Set<string>();
+
     const initialCount = this.preview?.initialCount ?? this.counts.selected;
 
     let count = mode === 'replace' ? 0 : initialCount;
@@ -830,7 +872,7 @@ export class Grid {
 
         const x = left + column * (this.step + space);
 
-        if (x >= box.right || x + this.size <= box.left) {
+        if (x >= box.right || x + this.size <= box.left || excluded.has(item.key)) {
           return;
         }
 
@@ -844,7 +886,7 @@ export class Grid {
       });
     }
 
-    this.preview = { mode, hits, initialCount };
+    this.preview = { box, mode, hits, excluded, initialCount };
 
     if (this.counts.selected !== count) {
       this.counts.selected = count;
@@ -1010,7 +1052,7 @@ export class Grid {
     for (const id of this.data.order) {
       const original = this.data.groups.get(id)!;
 
-      const group = this.ignoreSmall
+      const group = this.filtering
         ? { ...original, images: original.images.filter((item) => !this.hidden(item)) }
         : original;
 
@@ -1087,10 +1129,14 @@ export class Grid {
       this.message.textContent = this.syncActive
         ? 'No accessible images yet. Scroll down here to load more posts or refresh.'
         : 'No accessible images yet. Scroll the page or refresh.';
+    } else if (this.visible.length) {
+      this.message.textContent = '';
+    } else if (this.ignoreGifs && Array.from(this.data.items.values()).some((item) => item.isGif)) {
+      this.message.textContent = this.ignoreSmall
+        ? 'No images match your filters. Check “Ignore GIFs” and “Ignore small images” in Settings.'
+        : 'GIFs are hidden. Turn off “Ignore GIFs” in Settings to see them.';
     } else {
-      this.message.textContent = this.visible.length
-        ? ''
-        : `No images at least ${minImageSize} px wide and tall. Turn off “Ignore small images” in Settings to see all images.`;
+      this.message.textContent = `No images at least ${minImageSize} px wide and tall. Turn off “Ignore small images” in Settings to see smaller images.`;
     }
   }
 
@@ -1124,7 +1170,7 @@ export class Grid {
     // before the next heading reaches it, even if the original row was unmounted.
     const approaching = next?.group && next.top < top + toolbarClearance;
 
-    const post = !this.picks && row?.images && !approaching ? row.post : undefined;
+    const post = row?.images && !approaching ? row.post : undefined;
 
     if (post === this.stickyRow) {
       return;

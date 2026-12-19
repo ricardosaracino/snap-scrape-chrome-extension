@@ -1,5 +1,6 @@
 import {
   imageUrl,
+  urlFormat,
   type Group,
   type Item,
   type Post,
@@ -48,10 +49,15 @@ export class Gallery {
 
         const item = this.items.get(key);
 
+        // The panel receives the thumbnail, but the original may have a different format.
+        const isGif =
+          urlFormat(media.thumbnail) === 'gif' ||
+          media.candidates?.some((url) => url !== media.thumbnail && urlFormat(url) === 'gif');
+
         if (item) {
-          Object.assign(item, media);
+          Object.assign(item, media, { isGif });
         } else {
-          const next = { ...media, key, post: meta.id, selected: this.autoSelect };
+          const next = { ...media, key, post: meta.id, selected: this.autoSelect, isGif };
 
           this.items.set(key, next);
           group.images.push(next);
@@ -123,7 +129,7 @@ export class Gallery {
     }
   }
 
-  applyResult({ key, result, reason, onDemand }: ResultUpdate) {
+  applyResult({ key, result, reason }: ResultUpdate) {
 
     const item = this.items.get(key);
 
@@ -133,17 +139,21 @@ export class Gallery {
 
     const previous = item.result;
 
-    // A click-to-save transfer can finish after the user starts a new batch selection.
-    const deselected = !onDemand && result === 'saved' && item.selected;
+    const clearSelection = result === 'saved' || result === 'declined';
 
-    if (deselected) {
+    const wasSelected = item.selected;
+
+    if (clearSelection) {
       item.selected = false;
     }
 
-    item.result = result;
-    item.reason = reason;
+    // Declining another copy leaves the original badge and its explanation intact.
+    if (result !== 'declined') {
+      item.result = result;
+      item.reason = reason;
+    }
 
-    return { item, previous, deselected };
+    return { item, previous, clearSelection, wasSelected };
   }
 
   selection() {

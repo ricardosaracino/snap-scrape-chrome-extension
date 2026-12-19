@@ -11,6 +11,7 @@ import {
   type Resolution,
   type ScrollAnchor,
   type Source,
+  type VerifiedSelection,
 } from './model';
 
 interface Session {
@@ -463,7 +464,29 @@ function install() {
           source.session === request.source.session &&
           request.keys.every((key) => gallery.items.has(key));
 
-        reply(valid ? source : null);
+        if (!valid) {
+          reply(null);
+
+          break;
+        }
+
+        const selection: VerifiedSelection = { source, saved: [], links: [] };
+
+        // Check only the requested images, including rows outside the panel's viewport.
+        // Multiple possible originals still need the adapter's live resolution.
+        if (request.keys.length > 1) {
+          for (const key of request.keys) {
+            const item = gallery.items.get(key)!;
+
+            if (item.result === 'saved') {
+              selection.saved.push(key);
+            } else if (!item.previewOnly && item.candidates?.length === 1) {
+              selection.links.push([key, item.candidates[0]]);
+            }
+          }
+        }
+
+        reply(selection);
 
         break;
       }

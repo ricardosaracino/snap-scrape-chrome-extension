@@ -5,6 +5,7 @@ export const parallelLimit = 12;
 export interface DownloadOptions {
   onDemand?: boolean;
   ignoreSmall?: boolean;
+  ignoreGifs?: boolean;
   bottomUp?: boolean;
   handleFolder?: boolean;
 }
@@ -33,6 +34,12 @@ export interface Target {
   source: Source;
 }
 
+export interface VerifiedSelection {
+  source: Source;
+  saved: string[];
+  links: [key: string, url: string][];
+}
+
 export interface Media {
   id: string;
   position: number;
@@ -55,6 +62,7 @@ export interface Item extends Media {
   key: string;
   post: string;
   selected: boolean;
+  isGif?: boolean;
   thumbnailIsFile?: boolean;
   result?: Result;
   reason?: string;
@@ -138,8 +146,7 @@ export type ResultUpdate = {
   type: 'result';
   session: string;
   key: string;
-  onDemand?: boolean;
-  result?: Result;
+  result?: Result | 'declined';
   reason?: string;
 };
 

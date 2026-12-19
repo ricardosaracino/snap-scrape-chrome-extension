@@ -14,7 +14,13 @@ interface SessionStorage {
 type Order = Omit<Batch, 'entries'> & { keys: string[] };
 
 export interface Store {
-  create(target: Target, keys: string[], mode: Mode, options?: DownloadOptions): Promise<Batch>;
+  create(
+    target: Target,
+    keys: string[],
+    mode: Mode,
+    options?: DownloadOptions,
+    markPending?: (batch: Batch) => Entry[],
+  ): Promise<Batch>;
 
   load(): Promise<Batch | undefined>;
 
@@ -202,7 +208,7 @@ export function openStores(session: SessionStorage) {
     }
 
     return {
-      async create(target, keys, mode, options) {
+      async create(target, keys, mode, options, markPending) {
 
         if (target.tabId !== tabId) {
           throw new Error('The source tab does not own this queue');
@@ -210,7 +216,8 @@ export function openStores(session: SessionStorage) {
 
         const batch = freeze(target, keys, mode, options);
 
-        await schedule(() => session.set({ [key]: order(batch) }));
+        // Recovery must never see the order without its pending duplicate decision.
+        await checkpoint(batch, markPending?.(batch) ?? []);
 
         return batch;
       },

@@ -25,9 +25,13 @@ Each tab gets its own gallery, selection and download queue. [Duplicate detectio
 
 **New tabs start with Batch Mode off.** Clicking an unselected thumbnail starts a download immediately. During a drag, the count at the top left previews the selection. Release the mouse to download the newly selected images or press **Escape** to cancel the drag.
 
-By default, images must be **at least 500 px in both dimensions**. To see and save smaller images, turn off **Ignore small images** in [Settings](#settings).
+In both modes, Snap Scrape deselects each image when Chrome confirms the save, even if you switch modes during the download. The **Saved** badge stays visible. Select the image again to save another copy.
+
+By default, Snap Scrape ignores GIFs and images under **500 px in either dimension**. Turn off **Ignore GIFs** or **Ignore small images** in [Settings](#settings) to include them. Both filters apply independently.
 
 Scroll the **side panel** to browse images. The controls at the top right of the grid stay in place. Scroll the **source page** to discover more images. On [X and Twitter](#browsing-x-and-twitter), you can turn on **Scroll sync** to scroll both together.
+
+When a post heading scrolls out of view, its name stays pinned beside the gallery controls. In **Batch Mode**, the pinned heading also has a checkbox for selecting the whole post.
 
 | Gesture                          | Result                                                                                                                                 |
 |----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
@@ -66,7 +70,7 @@ Turn on **Batch Mode** at the top right to build a separate selection. Downloads
 2. Use **Select All** to select every image found so far or **Deselect All** to clear the current selection. Both leave **Select new images** unchanged.
 3. Click **Download** at the lower right. The batch uses the current selection and settings. Images found later wait for the next batch.
 
-As each file finishes downloading, Snap Scrape deselects it and keeps its **Saved** badge. Failed, skipped, and unfinished images stay selected. Select a saved image again if you want another copy.
+Failed and unfinished images stay selected for the next batch, as do images skipped because of a filter or an unavailable original.
 
 In the example below, the dash beside **Alpine Light** means two of its ten photos are selected. The check beside **Pacific Tides** means all five are selected. Together they make a batch of seven.
 
@@ -84,9 +88,10 @@ Open **Settings** with the three vertical dots beside the panel’s close button
 | **Sequential download** | Waits for Chrome to finish each file before starting the next. A failure stops the batch. A skipped image lets it continue. |
 | **Bottom up**           | Starts with the last selected image and works back to the first, including within each post.                                |
 | **Ignore small images** | On by default. Skips images under 500 px wide or tall. If only a preview is available, it checks the full image later.      |
+| **Ignore GIFs**         | On by default. Hides known GIFs from the gallery and skips files identified as GIFs during download.                        |
 | **Folder per handle**   | Creates a subfolder for each author under Chrome’s Downloads directory. Generic pages use the page author or hostname.      |
 
-**Select new images** applies to the current feed. **Batch Mode** and **Sequential download** apply to the tab. The last three switches also set defaults for new panels in the current browser session. Changing them leaves other open tabs alone. After Chrome restarts, only **Ignore small images** is on.
+**Select new images** applies to the current feed. **Batch Mode** and **Sequential download** apply to the tab. The last four switches also set defaults for new panels in the current browser session. Changing them leaves other open tabs alone. Each new click or drag uses your current filters and folder setting, even while earlier downloads are running. After Chrome restarts, **Ignore small images** and **Ignore GIFs** are on. All other switches are off.
 
 <details>
 <summary>View Settings with Ignore small images turned off for the sample albums</summary>
@@ -101,19 +106,19 @@ By default, the queue runs from top to bottom with up to **12 simultaneous downl
 
 ### Duplicate downloads
 
-Snap Scrape asks **Download again?** when it recognizes a file already downloading or recently saved in any Snap Scrape tab. Your answer applies only to the current click, drag or batch.
+Before a batch or multi-image drag starts, Snap Scrape checks the whole selection for **Saved** badges and known download links from any Snap Scrape tab. If it finds a match, **Download again?** appears before the first file starts. Your answer applies only to the current click, drag or batch.
 
 - **Download again** saves another copy of each duplicate. Snap Scrape rechecks the source page before starting the transfer.
-- **Cancel** skips a single duplicate. **Skip duplicates** keeps the new images in a larger selection. **Escape** does the same as the skip or cancel button in this prompt.
+- **Cancel** deselects the duplicate and keeps its existing badge. **Skip duplicates** deselects only the duplicates and lets new images download. **Escape** does the same as the skip or cancel button in this prompt.
 - If you close the panel before answering, reopen it in the same tab to continue. Transfers already underway can finish while the prompt is open.
 
-Snap Scrape compares the full download URL, including its query string. A new signed link to the same image can count as new. Only successful saves enter the session cache. Deleting a file leaves its fingerprint in the cache. Older entries can expire as the cache fills, and restarting Chrome clears it.
+Some sites reveal the original download link only when an image is ready to download. Snap Scrape checks that link again at that point. It compares the full URL, including its query string. A new signed link to the same image can count as new. Only successful saves enter the session cache. Deleting a file leaves its fingerprint in the cache. Older entries can expire as the cache fills, and restarting Chrome clears it.
 
 ### Results and recovery
 
 Look at the top right of each thumbnail. Declining another copy leaves the previous badge in place.
 
-- **✓ Saved** means Chrome confirmed the download. Find the file in Chrome’s downloads. [See all seven saved photos](assets/store/04-saved.png).
+- **✓ Saved** means Chrome confirmed the download. The thumbnail has a light fuchsia tint. Find the file in Chrome’s downloads. [See all seven saved photos](assets/store/04-saved.png).
 - An **orange triangle** marks a skipped image, such as a file below the size limit or a preview without an available original. Hover for the reason.
 - A **red cross** marks a failed download. Hover for details or click **Retry** in the footer to try just the failed images again.
 

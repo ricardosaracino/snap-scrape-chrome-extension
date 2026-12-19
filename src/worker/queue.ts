@@ -9,8 +9,9 @@ import {
   type Mode,
   type Progress,
   type Resolution,
-  type Result,
+  type ResultUpdate,
   type Target,
+  type VerifiedSelection,
 } from '../model';
 import {
   advanceProgress,
@@ -27,6 +28,10 @@ import { DownloadPool } from './pool';
 import { type Store } from './store';
 
 const progressInterval = 100;
+
+type DuplicateCheck = Pick<VerifiedSelection, 'saved' | 'links'>;
+
+type Duplicates = Map<string, 'saved' | 'active'>;
 
 export interface Transfer {
   id: number;
@@ -48,9 +53,43 @@ export interface Effects {
 
   cancel(id: number): Promise<void>;
 
-  report(batch: Batch, entry: Entry, result?: Result): void;
+  report(batch: Batch, entry: Entry, result?: ResultUpdate['result']): void;
 
   notify(progress: Progress): void;
+}
+
+function optionsFor(batch: Batch, entry: Entry) {
+
+  // Each click or drag keeps its own settings, even if it joins an active queue.
+  return batch.selections.find(({ end }) => entry.position < end)?.options ?? batch.options;
+}
+
+function promptForDuplicates(batch: Batch, selection: number, inProgress = false) {
+
+  const group = batch.selections[selection];
+
+  const first = batch.selections[selection - 1]?.end ?? 0;
+
+  // A second selection can need its own prompt while the first is still open.
+  group.inProgress ||= inProgress;
+
+  batch.duplicate ??= {
+    selection,
+    multiple: group.end - first > 1,
+    inProgress: group.inProgress,
+  };
+}
+
+function skipGif(batch: Batch, entry: Entry, format?: string) {
+
+  if (format !== 'gif' || optionsFor(batch, entry)?.ignoreGifs === false) {
+    return false;
+  }
+
+  entry.state = 'skipped';
+  entry.error = 'GIF skipped. Turn off “Ignore GIFs” in Settings to download it.';
+
+  return true;
 }
 
 function terminal(entry: Entry, file?: Transfer) {
@@ -145,13 +184,68 @@ export class Queue {
     this.urls.clear();
   }
 
-  begin(target: Target, keys: string[], mode: Mode, options: DownloadOptions = {}) {
+  private async findDuplicates({ saved, links }: DuplicateCheck) {
+
+    const duplicates: Duplicates = new Map(saved.map((key) => [key, 'saved']));
+
+    // Hash known links in memory. Never fetch full-size images or store signed links for this check.
+    await Promise.all(
+      links.map(async ([key, url]) => {
+
+        const hash = await fingerprint(url);
+
+        const match = this.pool.matchingDownload(hash);
+
+        if (match || this.store.hasDownloaded(hash)) {
+          duplicates.set(key, match && match.state !== 'saved' ? 'active' : 'saved');
+        }
+      }),
+    );
+
+    return duplicates;
+  }
+
+  private markDuplicates(batch: Batch, entries: Entry[], duplicates?: Duplicates) {
+
+    if (!duplicates?.size) {
+      return [];
+    }
+
+    const selection = batch.selections.length - 1;
+
+    const matches = entries.filter((entry) => duplicates.has(entry.key));
+
+    for (const entry of matches) {
+      entry.duplicateSelection = selection;
+    }
+
+    if (matches.length) {
+      promptForDuplicates(
+        batch,
+        selection,
+        matches.some((entry) => duplicates.get(entry.key) === 'active'),
+      );
+    }
+
+    return matches;
+  }
+
+  begin(
+    target: Target,
+    keys: string[],
+    mode: Mode,
+    options: DownloadOptions = {},
+    selection?: DuplicateCheck,
+  ) {
 
     return this.run(async () => {
 
       if (this.closed || !keys.length || new Set(keys).size !== keys.length) {
         return false;
       }
+
+      const duplicates =
+        selection && keys.length > 1 ? await this.findDuplicates(selection) : undefined;
 
       if (this.current && this.status()) {
         const current = this.current;
@@ -169,10 +263,14 @@ export class Queue {
           return false;
         }
 
-        return this.append(current, keys, options);
+        return this.append(current, keys, options, duplicates);
       }
 
-      const batch = await this.store.create(target, keys, mode, options).catch(() => undefined);
+      const batch = await this.store
+        .create(target, keys, mode, options, (initial) =>
+          this.markDuplicates(initial, initial.entries, duplicates),
+        )
+        .catch(() => undefined);
 
       if (!batch) {
         return false;
@@ -210,7 +308,12 @@ export class Queue {
     }
   }
 
-  private async append(batch: Batch, keys: string[], options: DownloadOptions) {
+  private async append(
+    batch: Batch,
+    keys: string[],
+    options: DownloadOptions,
+    duplicates?: Duplicates,
+  ) {
 
     const busy = new Set(
       batch.entries
@@ -224,7 +327,8 @@ export class Queue {
 
     if (added.length) {
       batch.entries.push(...added);
-      batch.selections.push({ end: batch.entries.length });
+      batch.selections.push({ end: batch.entries.length, options });
+      this.markDuplicates(batch, added, duplicates);
 
       if (this.parallelProgress) {
         this.parallelProgress = { ...this.parallelProgress, total: batch.entries.length };
@@ -262,11 +366,29 @@ export class Queue {
 
       batch.duplicate = undefined;
 
+      const declined: Entry[] = [];
+
+      for (const entry of batch.entries) {
+        const index = entry.duplicateSelection;
+
+        if (entry.state !== 'pending' || index === undefined) {
+          continue;
+        }
+
+        // Clear every declined image now, even if it's far behind the current transfer.
+        if (index === selection && !allow) {
+          entry.state = 'skipped';
+          declined.push(entry);
+        } else if (batch.selections[index].allowDuplicates === undefined) {
+          promptForDuplicates(batch, index);
+        }
+      }
+
       if (!(await this.save(batch, []))) {
         return false;
       }
 
-      await this.advance(batch, []);
+      await this.advance(batch, declined);
 
       return true;
     });
@@ -334,6 +456,11 @@ export class Queue {
           if (!file && entry.state === 'starting' && batch.mode === 'parallel') {
             entry.state = 'pending';
             entry.downloadId = undefined;
+          } else if (
+            file?.state === 'in_progress' &&
+            skipGif(batch, entry, imageFormat(file.mime ?? ''))
+          ) {
+            await this.effects.cancel(file.id);
           } else {
             terminal(entry, file);
           }
@@ -500,12 +627,9 @@ export class Queue {
     }
 
     for (const entry of finished) {
-      // Declining another copy leaves the original result badge intact.
-      if (
-        entry.state === 'saved' ||
-        entry.state === 'failed' ||
-        (entry.state === 'skipped' && entry.duplicateSelection === undefined)
-      ) {
+      if (entry.state === 'skipped' && entry.duplicateSelection !== undefined) {
+        this.effects.report(batch, entry, 'declined');
+      } else if (entry.state === 'saved' || entry.state === 'failed' || entry.state === 'skipped') {
         this.effects.report(batch, entry, entry.state);
       }
     }
@@ -566,7 +690,7 @@ export class Queue {
     // An on-demand click can join a batch without inheriting the last click's answer.
     const selection = batch.selections.findIndex(({ end }) => entry.position < end);
 
-    const { end, allowDuplicates } = batch.selections[selection];
+    const { allowDuplicates } = batch.selections[selection];
 
     if (allowDuplicates) {
       return false;
@@ -587,13 +711,7 @@ export class Queue {
       this.pool.release(waiting, this);
     }
 
-    const first = batch.selections[selection - 1]?.end ?? 0;
-
-    batch.duplicate ??= {
-      selection,
-      multiple: end - first > 1,
-      inProgress: !!match && match.state !== 'saved',
-    };
+    promptForDuplicates(batch, selection, !!match && match.state !== 'saved');
 
     entry.state = 'pending';
 
@@ -610,9 +728,6 @@ export class Queue {
       result.kind === 'ready' && result.width > 0 && result.height > 0 && imageUrl(result.url);
 
     const hash = url && (await fingerprint(url));
-
-    const tooSmall =
-      result.kind === 'ready' && batch.options?.ignoreSmall && isSmall(result.width, result.height);
 
     await this.update(batch, async () => {
 
@@ -659,7 +774,17 @@ export class Queue {
         return;
       }
 
-      if (tooSmall) {
+      const format = urlFormat(url);
+
+      if (skipGif(batch, entry, format)) {
+        await this.advance(batch, [entry]);
+
+        return;
+      }
+
+      const options = optionsFor(batch, entry);
+
+      if (options?.ignoreSmall && isSmall(result.width, result.height)) {
         entry.state = 'skipped';
         entry.error = `Image is ${result.width} × ${result.height} px. Both sides must be at least ${minImageSize} px.`;
         await this.advance(batch, [entry]);
@@ -680,14 +805,14 @@ export class Queue {
         entry.handle = prefix(result.author || '');
       }
 
-      if (batch.options?.handleFolder) {
+      if (options?.handleFolder) {
         entry.folder = entry.handle ?? prefix(result.author || source.handle);
       }
 
       entry.state = 'starting';
       entry.attemptedAt = Date.now();
       entry.fingerprint = hash;
-      entry.format = urlFormat(url);
+      entry.format = format;
 
       try {
 
@@ -747,7 +872,7 @@ export class Queue {
     return this.update(batch, async () => {
 
       if (!this.isCurrent(batch, entry)) {
-        if (id !== undefined && entry.state !== 'saved') {
+        if (id !== undefined && entry.state !== 'saved' && entry.state !== 'skipped') {
           await this.effects.cancel(id);
         }
 
@@ -800,6 +925,9 @@ export class Queue {
     if (file?.state !== 'in_progress') {
       terminal(entry, file);
       await this.advance(batch, [entry]);
+    } else if (skipGif(batch, entry, imageFormat(file.mime ?? ''))) {
+      await this.effects.cancel(id);
+      await this.advance(batch, [entry]);
     } else if (file.mime && !this.mimes.has(entry)) {
       this.mimes.set(entry, file.mime);
     }
@@ -851,13 +979,22 @@ export class Queue {
       // Restored transfers only have a fingerprint. Live parallel transfers need no digest.
       if (
         (original ? original !== url : entry.fingerprint !== (hash ?? (await fingerprint(url)))) ||
-        !this.isCurrent(batch, entry)
+        !this.isCurrent(batch, entry) ||
+        !isLive(entry)
       ) {
         return;
       }
 
       entry.downloadId = id;
       entry.format = imageFormat(mime) || entry.format;
+
+      // Extensionless links can reveal their format only in Chrome's response.
+      if (skipGif(batch, entry, entry.format)) {
+        await this.effects.cancel(id);
+        await this.advance(batch, [entry]);
+
+        return;
+      }
 
       // Only sequential downloads follow the response time. Parallel downloads
       // keep their dispatch timestamp even if responses arrive out of order.

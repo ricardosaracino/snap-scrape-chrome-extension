@@ -2,16 +2,36 @@
 
 ## Unreleased
 
+## [0.2.0] - Draft
+
+### Added
+
+- **Ignore GIFs** is on by default in both download modes. It hides recognized GIFs from the gallery and skips GIFs identified from the original link or Chrome’s response without stopping other downloads. Turn it off in Settings to include GIFs.
+
 ### Improved
 
+- Saved thumbnails now have a light fuchsia tint. The selection border still shows which images are selected for download.
+- Before starting a batch or a multi-image drag, Snap Scrape checks the entire selection for saved images and known duplicate links. The shorter **Download again?** prompt appears before the first transfer and confirms that new images will be saved. The choice applies only to that selection.
+- The current post name stays pinned beside the gallery controls after its heading scrolls out of view in either mode. The checkbox and whole-post selection remain available only in **Batch Mode**.
 - Reduced the floating **Download** button from 172 × 44 px to 156 × 40 px so it covers less of the gallery.
 - Unselected thumbnails share the same 1px translucent white border as the floating toolbars and **Download** button. Selected thumbnails keep their thicker fuchsia border.
 
 ### Fixed
 
+- The progress bar stays pinned to the top of the gallery in **Full screen** while images load or download. It stays in place as you scroll and leaves the gallery at full height.
 - **Deselect All** now clears the current selection and preserves **Select new images**. When the setting is on, only newly discovered images are selected automatically.
-- Batch Mode now deselects each image when Chrome confirms the save, even if the panel is closed. The next download counts only the remaining selection. Saved badges stay visible, and you can select an image again to download another copy.
+- Snap Scrape now deselects each successfully saved image in both download modes, including after a retry. This also works if you switch modes, change the size filter, drag across thumbnails, refresh the gallery, or close the panel during a download. Saved badges and unrelated selections stay intact.
+- Choosing **Cancel**, **Skip duplicates**, or **Escape** in the duplicate prompt deselects only the declined copies. Existing badges stay visible, and new downloads continue.
+- Each click or drag uses its own image filters and **Folder per handle** setting, even while an earlier download is running.
+- Overlapping selections keep separate duplicate prompts. A drag that includes an active download and one saved image still asks before saving another copy.
 - Fixed a timeout when the Chrome Web Store screenshot script switched from the final gallery screenshot to rendering the extension icon.
+
+### Technical Changes
+
+- Save the initial queue and its pending duplicate decision together so a worker restart cannot bypass the prompt.
+- Check GIFs when Chrome first reports the file type, including before filename assignment and during recovery.
+- Add regression tests for duplicate prompts, queue recovery, filter changes, saved selections, pinned headings and full-screen progress.
+- Refresh the guide and store screenshots for version 0.2.0 and resolve existing formatting issues without changing project rules.
 
 ## [0.1.0] - Draft
 

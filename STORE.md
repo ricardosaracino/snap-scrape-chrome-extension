@@ -14,7 +14,7 @@ The release command checks lint and formatting, runs unit tests, validates the l
 
 | Dashboard field             | Value                                                                                                                             |
 |-----------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
-| Package                     | `release/snap-scrape-chrome-extension-0.1.0.zip` for the initial release                                                          |
+| Package                     | `release/snap-scrape-chrome-extension-0.2.0.zip`                                                                                  |
 | Name                        | Snap Scrape                                                                                                                       |
 | Language                    | English                                                                                                                           |
 | Suggested category          | [Productivity → Tools](https://chromewebstore.google.com/category/extensions/productivity/tools)                                  |
@@ -36,7 +36,7 @@ The numbered PNGs in `assets/store/` are 24-bit RGB originals without transparen
 |-------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | [![Eight Alpine Light photos are inside the drag box with Batch Mode off.](assets/store/01-select.png)](assets/store/01-select.png) | [![Batch Mode shows two Alpine Light photos and all five Pacific Tides photos selected. Download is ready at the lower right.](assets/store/02-review.png)](assets/store/02-review.png) |
 | **3. Choose download settings**                                                                                                     | **4. Check saved files**                                                                                                                                                                |
-| [![Sequential download and Folder per handle are enabled.](assets/store/03-settings.png)](assets/store/03-settings.png)             | [![All seven selected photos show a white checkmark and the word Saved.](assets/store/04-saved.png)](assets/store/04-saved.png)                                                         |
+| [![Sequential download and Folder per handle are enabled.](assets/store/03-settings.png)](assets/store/03-settings.png)             | [![Seven thumbnails have a fuchsia tint and a white checkmark beside Saved.](assets/store/04-saved.png)](assets/store/04-saved.png)                                                     |
 
 ## Detailed description
 
@@ -104,9 +104,9 @@ No Snap Scrape account, payment or credentials are needed. Use a normal web page
 2. Widen the panel. Hold **Ctrl** and scroll over the grid, down to zoom out and up to zoom in. Once a thumbnail fills the width, narrow the panel and use **Shift + scroll** to move left or right. Press **Ctrl + 0** in the panel to reset to 100%. Click **Refresh** to rescan the page.
 3. Turn on **Batch Mode**. Select two more images. The count at the top left changes, and the files wait for you to click **Download**.
 4. Open **Settings** with the three dots at the top right. Enable **Sequential download** and **Folder per handle**, then close Settings. Click **Download** at the lower right. Check the **✓ Saved** badges and the author folder in Chrome’s downloads. Each filename includes a 15-digit local timestamp (`yyMMddHHmmssfff`).
-5. Click **Download** again with those two images still selected. In **Download again?**, choose **Skip duplicates**. The saved badges should remain, with no new files in Chrome’s downloads. If the site rotates signed URLs, use a page with stable image links for this check.
-6. Close and reopen the panel in the same tab. The batch selection should still be there. Click **Private by design** at the bottom right to open the offline privacy policy.
-7. Restart Chrome and open Snap Scrape again. **Ignore small images** should be on. Batch Mode and the other settings should be off.
+5. Check that the selected count drops to zero and the pink outlines disappear. Select those two images again and click **Download**. In **Download again?**, choose **Skip duplicates**. The images should deselect and keep their saved badges, with no new files in Chrome’s downloads. If the site rotates signed URLs, use a page with stable image links for this check.
+6. Close and reopen the panel in the same tab. The saved badges should still be there with zero images selected. Click **Private by design** at the bottom right to open the offline privacy policy.
+7. Restart Chrome and open Snap Scrape again. **Ignore small images** and **Ignore GIFs** should be on. Batch Mode and the other settings should be off.
 
 To check the optional X controls, open a timeline or Media grid in a new tab. Verify that the panel and feed scroll independently. Click the paired arrows to enable **Scroll sync**. Scroll the feed and check that the gallery follows the photos in view. Scroll the panel to move the feed, then pause over a thumbnail to reveal its post. Turn off **Scroll sync**. Click **Open on X** (↗) on two different posts in turn. The second photo should replace the first. Click **×** on the active thumbnail to return to the feed. The gallery should keep its selection and scroll position, with no new download.
 

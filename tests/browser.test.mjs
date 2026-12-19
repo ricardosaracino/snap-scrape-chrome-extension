@@ -1,5 +1,6 @@
 /* global chrome, document, history, indexedDB */
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -49,6 +50,22 @@ async function checkStickyPost(panel) {
       document.elementFromPoint((box.right + tools.left) / 2, box.top + 10).closest('#rows') !== null;
   })()`), 'the sticky selector leaves the gallery accessible between the two toolbars');
 
+  await panel.click('#advanced-mode');
+  assert.equal(await panel.inspect('document.querySelector("#sticky-post").innerText'), 'Mountain escapes');
+  assert.ok(await panel.inspect(`(() => {
+    const post = document.querySelector('#sticky-post label');
+    const input = post.querySelector('input');
+    return input.disabled && !input.checkVisibility() && getComputedStyle(post).cursor === 'default';
+  })()`), 'the pinned title is read-only outside Batch Mode');
+  await panel.click('#sticky-post .title');
+  await panel.count(0, 50);
+  const onDemand = await scroll(0);
+  assert.equal(onDemand.title, '');
+  assert.deepEqual(await scroll(33), { ...onDemand, first: 1 });
+  assert.deepEqual(await scroll(34), { ...onDemand, first: 0, title: 'Mountain escapes' });
+  await panel.click('#advanced-mode');
+  assert.ok(await panel.inspect('document.querySelector("#sticky-post input").checkVisibility()'));
+
   await clickTile(panel, 0);
   await panel.count(1, 50);
   assert.ok(await panel.inspect('document.querySelector("#sticky-post input").indeterminate'));
@@ -84,6 +101,9 @@ async function checkStickyPost(panel) {
   await panel.size(318);
   await until(() => panel.inspect('document.querySelector(".tiles").children.length === 1'), 'one column');
   assert.ok(await titleFits('#sticky-post'), 'the sticky heading fits after narrowing the panel');
+  await panel.click('#advanced-mode');
+  assert.ok(await titleFits('#sticky-post'), 'the pinned title uses the extra space when Batch Mode is off');
+  await panel.click('#advanced-mode');
   await scroll(0);
   assert.ok(await titleFits('.post'), 'the original heading also clears the toolbar');
   await panel.size(720);
@@ -215,6 +235,16 @@ async function checkView(panel, size, fullscreen) {
     document.querySelector('header').checkVisibility(),
     document.querySelector('footer').checkVisibility(),
   ]`), [size, String(fullscreen), !fullscreen, !fullscreen]);
+}
+
+async function checkFullScreenProgress(panel, label) {
+  assert.deepEqual(await panel.inspect(`(() => {
+    const bar = document.querySelector('#loading');
+    const box = bar.getBoundingClientRect();
+    const grid = document.querySelector('#viewport').getBoundingClientRect();
+    return [bar.checkVisibility(), bar.ariaLabel, box.top, box.left, box.right === innerWidth,
+      box.height, grid.top, grid.height === innerHeight];
+  })()`), [true, label, 0, 0, true, 3, 0, true]);
 }
 
 async function checkScrollShortcuts(panel) {
@@ -540,9 +570,15 @@ async function checkSavedBadge(panel, inset) {
     return badge.innerText === 'Saved' && check.querySelector('use').getAttribute('href') === '#saved' &&
       getComputedStyle(badge).color === 'rgb(255, 255, 255)' &&
       getComputedStyle(check).stroke === 'rgb(255, 255, 255)' &&
+      getComputedStyle(check).fill === 'none' &&
       rect.left > tile.left && rect.bottom < tile.top + tile.height / 2 &&
       badge.scrollWidth <= badge.clientWidth;
-  })()`), 'the white check and Saved label fit above the thumbnail center');
+  })()`), 'the white checkmark and Saved label fit above the thumbnail center');
+  assert.ok(await panel.inspect(`[...document.querySelectorAll('.tile')].every(tile => {
+    const overlay = getComputedStyle(tile, '::after');
+    const tinted = overlay.backgroundColor !== 'rgba(0, 0, 0, 0)';
+    return tinted === !!tile.querySelector('.saved') && overlay.pointerEvents === 'none';
+  })`), 'only saved thumbnails have a tint and the overlay lets clicks through');
 }
 
 async function checkPhotoViewer(panel, page, grid) {
@@ -689,6 +725,9 @@ async function fixtures() {
       <rect width="180" height="120" fill="hsl(${200 + index * 11} 70% 52%)"/><circle cx="89" cy="46" r="20" fill="#fcd89a"/>
       <path d="M0 90 58 30 120 87 150 49 180 90V120H0Z" fill="#32556d"/>
       <path d="M0 60 100 106 180 70V120H0Z" fill="#19404b"/></svg>`);
+    } else if (url.pathname.startsWith('/gif/')) {
+      res.setHeader('Content-Type', 'image/gif');
+      res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'));
     } else if (url.pathname.startsWith('/size/')) {
       const [width, height] = url.pathname.split('/').pop().split('.')[0].split('x');
       res.setHeader('Content-Type', 'image/svg+xml');
@@ -796,7 +835,8 @@ test(
     const options = (panel) => panel.inspect(
       '[...document.querySelectorAll("#options-menu input")].map(control => control.checked)',
     );
-    const defaultOptions = [false, false, false, true, false];
+    const defaultOptions = [false, false, false, true, true, false];
+    const withSmallImages = [false, false, false, false, true, false];
     await until(() => panel.inspect('!!document.querySelector("#advanced-mode:enabled")'), 'initial scan');
     await checkScrollSync(panel, null);
     assert.deepEqual(await options(panel), defaultOptions);
@@ -822,7 +862,7 @@ test(
     })`));
     await panel.click('.post .title');
     await panel.count(0, 50);
-    assert.deepEqual(await options(panel), [false, false, false, false, false]);
+    assert.deepEqual(await options(panel), withSmallImages);
     assert.ok(await panel.inspect('document.querySelector("#auto-select").disabled && document.querySelector("#sequential").disabled'));
     assert.ok(await panel.inspect('!document.querySelector("#retry").checkVisibility()'));
     assert.ok(await panel.inspect('!document.querySelector("#failures, .post small")'));
@@ -912,11 +952,18 @@ test(
     assert.ok(await panel.inspect('document.querySelector("#loading").checkVisibility()'));
     assert.equal(await panel.inspect('document.querySelector("main").ariaBusy'), 'true');
     await panel.screenshot('loading-wide');
+    await panel.click('#fullscreen');
+    await checkFullScreenProgress(panel, 'Loading images');
+    await panel.inspect('document.querySelector("#viewport").scrollTop = 120');
+    await checkFullScreenProgress(panel, 'Loading images');
     f.firstThumbnail.resolve();
     await until(
       () => panel.inspect('!document.querySelector("#loading").checkVisibility()'),
       'thumbnails loaded',
     );
+    assert.equal(await panel.inspect('document.querySelector("#viewport").scrollTop'), 120);
+    await panel.inspect('document.querySelector("#viewport").scrollTop = 0');
+    await panel.click('#fullscreen');
     await panel.size(720);
     await until(
       () => panel.inspect('document.querySelector(".tiles").children.length===4'),
@@ -939,7 +986,7 @@ test(
     await panel.count(0, 50);
     assert.ok(await panel.inspect(`['#all', '#none', '.post input', '#download'].every(selector =>
       document.querySelector(selector).checkVisibility())`));
-    assert.deepEqual(await options(panel), [false, false, false, false, false]);
+    assert.deepEqual(await options(panel), withSmallImages);
     assert.ok(await panel.inspect('!document.querySelector("#auto-select").disabled && !document.querySelector("#sequential").disabled'));
     assert.ok(await galleryControlsFit(), 'Batch Mode adds selection controls after zoom');
     assert.ok(await panel.inspect(`['Select All', 'Deselect All'].every((name, index) => {
@@ -1022,7 +1069,7 @@ test(
     await checkThumbnailSize(panel);
     await panel.click('#options');
     assert.ok(await panel.inspect('document.querySelector("#options-menu").matches(":popover-open")'));
-    assert.deepEqual(await options(panel), [true, false, false, false, false]);
+    assert.deepEqual(await options(panel), [true, false, false, false, true, false]);
     assert.ok(await panel.inspect(`(() => {
       const menu = document.querySelector("#options-menu").getBoundingClientRect();
       const gap = menu.top - document.querySelector("#options").getBoundingClientRect().bottom;
@@ -1248,22 +1295,32 @@ test(
     assert.equal(await panel.summary(), '0 selected · 14 saved · 0 failed');
     t.diagnostic('The next batch counted only the new selection and kept all previous Saved badges.');
 
+    assert.deepEqual(await tileState(), ['false', toolbarBorder, 160, 160, '0.85']);
     f.reset();
-    await panel.inspect(
+    const selectSaved = () => panel.inspect(
       '[...document.querySelectorAll(".tile")].slice(0,5).forEach(el=>el.click())',
     );
+    await selectSaved();
     await panel.count(5, 60);
+    assert.deepEqual(await tileState(), ['true', '2px solid rgb(232, 121, 249)', 160, 160, '1']);
     await panel.toggleOptions('#sequential', '#bottom-up');
     await panel.click('#download');
     await duplicatePrompt(panel, true);
+    assert.equal(await panel.inspect('chrome.runtime.sendMessage({type:"progress"}).then(p => p.active)'), 0);
     await panel.screenshot('confirm-duplicates');
     assert.deepEqual(f.hits, []);
-    await panel.click('#skip-duplicates');
-    await until(() => panel.inspect('!document.querySelector("dialog[open]") && !document.querySelector("#download").disabled'),
-      'skipping every duplicate');
+    // Escape should only dismiss the top prompt, leaving the batch to finish.
+    await panel.escape();
+    await until(() => panel.inspect('!document.querySelector("dialog[open]")'), 'skipping every duplicate');
+    assert.equal(await panel.inspect('document.querySelector("#progress").value'), 5);
+    await panel.count(0, 60);
+    assert.ok(await panel.inspect('document.querySelector("#download").disabled'));
     assert.deepEqual(f.hits, []);
-    assert.equal(await panel.summary(), '5 selected · 14 saved · 0 failed');
-    t.diagnostic('Skipping duplicates kept the original saved badges without starting any new transfers.');
+    assert.equal(await panel.summary(), '0 selected · 14 saved · 0 failed');
+    assert.deepEqual(await tileState(), ['false', toolbarBorder, 160, 160, '0.85']);
+    t.diagnostic('Skipping duplicates cleared their selections and kept the original saved badges.');
+    await selectSaved();
+    await panel.count(5, 60);
     // search() can show a filename before its onChanged event wakes the worker.
     // Let that event arrive before stopping the worker to test the completion wakeup.
     const naming = panel.inspect(`new Promise(resolve => {
@@ -1532,13 +1589,15 @@ test(
     await until(() => f.active.has(64), 'on-demand retry');
     assert.ok(await panel.inspect('!document.querySelector("dialog[open]")'));
     f.active.get(64)();
-    await until(async () => await panel.summary() === '1 selected · 1 saved · 0 failed', 'on-demand recovery');
+    await until(async () => await panel.summary() === '0 selected · 1 saved · 0 failed', 'on-demand recovery');
+    await panel.count(0, 2);
+    assert.equal(await panel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed'), 'false');
     assert.ok(await panel.inspect('!document.querySelector("#retry").checkVisibility()'));
     assert.ok(await footerFits(panel), 'the footer stays visible after a successful retry');
     await panel.click('#advanced-mode');
     await panel.count(0, 2);
     assert.equal(await panel.summary(), '0 selected · 1 saved · 0 failed');
-    t.diagnostic('Retry saved only failed images and preserved selections in both download modes.');
+    t.diagnostic('Retry cleared saved images and preserved unrelated selections in both download modes.');
 
     await page.evaluate(() => {
       history.pushState({}, '', '/sizes');
@@ -2206,6 +2265,9 @@ test(
     assert.equal(await scanned(), false);
     const otherPanel = await open(other, otherId);
     await otherPanel.count(0, 1);
+    // A new panel can populate its rows before the first resize applies its saved zoom.
+    await until(() => otherPanel.inspect('document.querySelector(".tile")?.offsetWidth === 128'),
+      'inherited thumbnail size in the new panel');
     await checkView(otherPanel, 128, true);
     await checkScrollSync(otherPanel, null);
     await otherPanel.click('#fullscreen');
@@ -2221,21 +2283,40 @@ test(
     await otherPanel.count(0, 1);
     await checkView(otherPanel, 160, false);
     assert.ok(await otherPanel.inspect('!document.querySelector("#advanced-mode").checked'));
+    await otherPanel.click('#fullscreen');
     await otherPanel.click('.tile');
     await until(() => f.active.has(69), 'new tab downloads its first selection on demand');
+    await checkFullScreenProgress(otherPanel, 'Downloading images');
+    await otherPanel.click('#fullscreen');
+    assert.ok(await otherPanel.inspect(`document.querySelector('#loading').getBoundingClientRect().bottom ===
+      document.querySelector('header').getBoundingClientRect().bottom`));
     assert.ok(await otherPanel.inspect('!document.querySelector("dialog[open]")'));
+    await otherPanel.toggleOptions('#ignore-small');
+    await otherPanel.count(0, 0);
     f.active.get(69)();
-    await until(async () => await otherPanel.summary() === '1 selected · 1 saved · 0 failed', 'default download');
-    await otherPanel.click('.tile');
-    await otherPanel.click('.tile');
-    await duplicatePrompt(otherPanel, false);
-    assert.ok(await panel.inspect('!document.querySelector("#confirm-duplicates").open'));
-    assert.equal(f.active.size, 0);
-    await otherPanel.escape();
     await until(() => otherPanel.inspect('chrome.runtime.sendMessage({type:"progress"}).then(p => p === null)'),
-      'declined on-demand download');
-    assert.equal(await otherPanel.summary(), '1 selected · 1 saved · 0 failed');
-    assert.equal(f.active.size, 0);
+      'download completed while hidden by the size filter');
+    await otherPanel.toggleOptions('#ignore-small');
+    await until(async () => await otherPanel.summary() === '0 selected · 1 saved · 0 failed', 'default download');
+    await otherPanel.count(0, 1);
+    assert.equal(await otherPanel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed'), 'false');
+    for (const action of ['Cancel', 'Escape']) {
+      await otherPanel.click('.tile');
+      await duplicatePrompt(otherPanel, false);
+      assert.ok(await panel.inspect('!document.querySelector("#confirm-duplicates").open'));
+      assert.equal(f.active.size, 0);
+      if (action === 'Cancel') {
+        await otherPanel.click('#skip-duplicates');
+      } else {
+        await otherPanel.escape();
+      }
+      await until(() => otherPanel.inspect('chrome.runtime.sendMessage({type:"progress"}).then(p => p === null)'),
+        'declined on-demand download');
+      await otherPanel.count(0, 1);
+      assert.equal(await otherPanel.summary(), '0 selected · 1 saved · 0 failed');
+      assert.equal(await otherPanel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed'), 'false');
+      assert.equal(f.active.size, 0);
+    }
     await otherPanel.click('#advanced-mode');
     await selectFeed(otherPanel, 1);
     t.diagnostic('A new tab started empty, downloaded on click, and opened Batch Mode with no manual selections.');
@@ -2246,9 +2327,9 @@ test(
       port.onDisconnect.addListener(() => resolve('disconnected'));
     })`), 'disconnected');
 
-    assert.deepEqual(await options(panel), [false, false, false, false, false]);
-    assert.deepEqual(await options(otherPanel), [false, false, false, false, false]);
-    await otherPanel.toggleOptions('#sequential', '#bottom-up', '#handle-folder');
+    assert.deepEqual(await options(panel), withSmallImages);
+    assert.deepEqual(await options(otherPanel), withSmallImages);
+    await otherPanel.toggleOptions('#sequential', '#bottom-up', '#ignore-gifs', '#handle-folder');
 
     // Check both live broadcasts and the initial progress request of a reopened panel.
     await otherPanel.click('#download');
@@ -2273,8 +2354,8 @@ test(
     await resetZoom(panel);
     await panel.click('#scroll-sync');
     t.diagnostic('New panels inherited zoom, full screen and scroll sync. Reopening restored the tab’s own view.');
-    assert.deepEqual(await options(panel), [false, false, false, false, false]);
-    assert.deepEqual(await options(otherPanel), [false, true, true, false, true]);
+    assert.deepEqual(await options(panel), withSmallImages);
+    assert.deepEqual(await options(otherPanel), [false, true, true, false, false, true]);
     assert.ok(await panel.inspect('!document.querySelector("#download").disabled'));
     assert.ok(await panel.inspect('!document.querySelector("dialog").open'));
     const progress = (panel) => panel.inspect('chrome.runtime.sendMessage({type:"progress"})');
@@ -2365,7 +2446,7 @@ test(
     assert.equal(await scanned(), false);
     const reopened = await open(other, otherId);
     await selectFeed(reopened, 1);
-    assert.deepEqual(await options(reopened), [false, true, true, false, true]);
+    assert.deepEqual(await options(reopened), [false, true, true, false, false, true]);
     await reopened.click('#download');
     await downloadAgain(reopened);
     await until(() => f.active.has(69), 'transfer before closing the source tab');
@@ -2376,7 +2457,7 @@ test(
           key === 'options:' + id || key === 'queue:' + id || key.startsWith('queue:' + id + ':')),
       otherId), 'removed tab settings and order');
     await panel.count(2, 2);
-    assert.deepEqual(await options(panel), [false, false, false, false, false]);
+    assert.deepEqual(await options(panel), withSmallImages);
     t.diagnostic('Opening, switching, reloading and closing kept both panels on their own tabs.');
 
     f.reset();
@@ -2422,7 +2503,7 @@ test(
         ...stale.target, source: { ...stale.target.source, session: 'another-session' },
       }
     }), false);
-    assert.deepEqual(await options(twinPanel), [false, false, true, false, true]);
+    assert.deepEqual(await options(twinPanel), [false, false, true, false, false, true]);
     await twinPanel.toggleOptions('#auto-select', '#bottom-up');
     await twinPanel.click('.post input');
     const scrollTop = (panel) => panel.inspect('document.querySelector("#viewport").scrollTop');
@@ -2531,9 +2612,15 @@ test(
     });
     await twinPanel.count(2, 28);
     await duplicatePrompt(twinPanel, true);
-    await until(() => f.active.has(101), 'new file in a mixed selection');
+    assert.equal((await progress(twinPanel)).active, 0);
+    assert.deepEqual(f.hits, []);
+    await twinPanel.click('#skip-duplicates');
+    await until(() => f.active.has(101), 'new file starts only after the duplicate decision');
+    await twinPanel.count(1, 28);
+    assert.ok(await twinPanel.inspect('document.querySelector(".tile").ariaPressed === "false"'));
     assert.deepEqual(f.hits, [101]);
-    await twinPanel.click('#confirm-duplicates [value=continue]');
+    await twinPanel.click('.tile');
+    await downloadAgain(twinPanel);
     await twinPanel.click('.tile');
     await twinPanel.count(1, 28);
     await until(() => f.active.size === 2, 'two on-demand transfers');
@@ -2545,11 +2632,15 @@ test(
     assert.ok(await downloadOverGrid(twinPanel));
     assert.ok(await footerFits(twinPanel));
     assert.ok(await twinPanel.inspect('document.querySelector("#loading").checkVisibility()'));
-    await twinPanel.inspect('[...document.querySelectorAll(".tile")].slice(2, 7).forEach(tile => tile.click())');
-    await twinPanel.count(5, 28);
+    // Include both in-flight downloads in the new batch selection.
+    await twinPanel.inspect('[...document.querySelectorAll(".tile")].slice(0, 7).forEach(tile => tile.click())');
+    await twinPanel.count(7, 28);
     for (const release of f.active.values()) release();
     await until(() => twinPanel.inspect('document.querySelectorAll(".saved").length === 2'),
       'on-demand results after switching back to manual downloads');
+    await twinPanel.count(5, 28);
+    assert.equal(await twinPanel.summary(), '5 selected · 2 saved · 0 failed');
+    assert.ok(await twinPanel.inspect('!document.querySelector(".tile[aria-pressed=true] .saved")'));
     await until(() => twinPanel.inspect('!document.querySelector("#download").disabled'),
       'manual downloads available again');
     await until(() => twinPanel.inspect('!document.querySelector("#loading").checkVisibility()'),
@@ -2606,15 +2697,36 @@ test(
     assert.deepEqual(f.hits, []);
     t.diagnostic('Leaving Batch Mode cleared all selections without starting any downloads.');
 
+    // A transfer can finish while the next on-demand selection is still being drawn.
+    await twinPanel.click('#advanced-mode');
+    await clickTile(twinPanel, 2);
+    await until(() => f.active.has(102), 'on-demand transfer before dragging');
+    await dragTiles(twinPanel, 2, 3, 0, async () => {
+      await until(async () => await twinPanel.summary() === '2 selected · 2 saved · 0 failed', 'overlapping drag');
+      f.active.get(102)();
+      await until(async () => await twinPanel.summary() === '1 selected · 3 saved · 0 failed', 'save during drag');
+    });
+    await until(() => f.active.has(103), 'new image from overlapping drag');
+    assert.deepEqual(f.hits, [102, 103]);
+    f.active.get(103)();
+    await until(async () => await twinPanel.summary() === '0 selected · 4 saved · 0 failed', 'drag completed');
+    assert.ok(await twinPanel.inspect('!document.querySelector("dialog[open], .tile[aria-pressed=true]")'));
+    await twinPanel.click('#advanced-mode');
+    await twinPanel.count(0, 29);
+    t.diagnostic('Saved images cleared during an overlapping drag without downloading a second copy.');
+
     // Relaunch the same profile so persistent preferences would be visible.
     await twinPanel.toggleOptions('#bottom-up', '#handle-folder');
     await twinPanel.click('#larger');
     await twinPanel.click('#fullscreen');
     await checkView(twinPanel, 192, true);
-    const defaults = await worker.evaluate(() => chrome.storage.session.get(['bottom-up', 'ignore-small', 'handle-folder']));
-    const [, , bottomUp, ignoreSmall, handleFolder] = await options(twinPanel);
-    assert.deepEqual(defaults, { 'bottom-up': bottomUp, 'ignore-small': ignoreSmall, 'handle-folder': handleFolder });
+    const defaults = await worker.evaluate(() => chrome.storage.session.get(['bottom-up', 'ignore-small', 'ignore-gifs', 'handle-folder']));
+    const [, , bottomUp, ignoreSmall, ignoreGifs, handleFolder] = await options(twinPanel);
+    assert.deepEqual(defaults, {
+      'bottom-up': bottomUp, 'ignore-small': ignoreSmall, 'ignore-gifs': ignoreGifs, 'handle-folder': handleFolder,
+    });
     assert.equal(ignoreSmall, false, 'the session had opted into small images before restart');
+    assert.equal(ignoreGifs, false, 'the session had opted into GIFs before restart');
     assert.ok(Object.values(defaults).some(Boolean));
     assert.deepEqual(await persistentData(), { local: [], sync: [], databases: [] });
     assert.equal(await twinPanel.inspect('localStorage.length'), 0);
@@ -2667,5 +2779,42 @@ test(
     assert.equal(await freshPanel.inspect('localStorage.length'), 0);
     assert.deepEqual(await persistentData(), { local: [], sync: [], databases: [] });
     t.diagnostic('Restarting Chromium with the same profile cleared all Snap Scrape settings and filename timestamps.');
+
+    await freshCDP.send('Browser.setDownloadBehavior', { behavior: 'default' });
+    await freshPage.evaluate(() => {
+      history.pushState({}, '', '/gif-filter');
+      document.querySelector('main').innerHTML = `
+        <article><h2>GIFs</h2>
+          <img data-src="/gif/sample.GIF?v=2">
+          <img data-src="/gif/photo?format=gif">
+        </article>`;
+    });
+    await until(() => freshPanel.inspect('document.querySelector("#message").innerText.includes("Ignore GIFs")'),
+      'GIF-only gallery explains the filter');
+    await freshPanel.count(0, 0);
+    await freshPanel.toggleOptions('#ignore-gifs');
+    await freshPanel.count(0, 2);
+    await freshPanel.click('.tile');
+    await until(async () => await freshPanel.summary() === '0 selected · 1 saved · 0 failed', 'GIF allowed on click');
+    await freshPanel.click('#advanced-mode');
+    await freshPanel.click('#all');
+    await freshPanel.count(2, 2);
+    await freshPanel.toggleOptions('#ignore-gifs');
+    await freshPanel.count(0, 0);
+    await freshPage.evaluate(() => {
+      document.querySelector('article').insertAdjacentHTML('beforeend',
+        '<img data-src="/gif/opaque"><img data-src="/size/600x600.jpg">');
+    });
+    await freshPanel.count(0, 2);
+    await freshPanel.click('#all');
+    await freshPanel.click('#download');
+    await until(() => freshPanel.inspect('!!document.querySelector(".skipped") && !!document.querySelector(".saved")'),
+      'Chrome identifies an extensionless GIF and the other image still saves');
+    assert.match(await freshPanel.inspect('document.querySelector(".tile:has(.skipped)").title'), /Ignore GIFs/);
+    await until(() => freshPanel.inspect('!document.querySelector("dialog[open]")'), 'GIF filter batch finished');
+    await freshPanel.toggleOptions('#ignore-gifs');
+    await freshPanel.count(3, 4);
+    assert.equal((await readdir(output)).filter(name => name.endsWith('.gif')).length, 1);
+    t.diagnostic('GIF filtering covered hidden selections, mixed downloads and extensionless files.');
   },
 );

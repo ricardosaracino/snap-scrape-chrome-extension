@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { type Progress, type Resolution, type Result, type Target } from '../src/model';
+import { type Progress, type Resolution, type ResultUpdate, type Target } from '../src/model';
 import { type Batch, fingerprint, prefix } from '../src/worker/batch';
 import { type Effects, Queue, type Transfer } from '../src/worker/queue';
 import { openStores, type Store } from '../src/worker/store';
@@ -41,7 +41,7 @@ function harness(store: Store = openStore()) {
   const batch = (tabId = target.tabId) => batches.get(tabId)!;
   const files = new Map<number, Transfer>();
   const starts: { key: string; name: string; id: number }[] = [];
-  const outputs = new Map<string, Result | undefined>();
+  const outputs = new Map<string, ResultUpdate['result']>();
   const counts: Progress[] = [];
   let peak = 0;
   const effects: Effects = {
@@ -163,6 +163,8 @@ it('remembers only fingerprints of saved URLs across tabs and worker restarts', 
   await answerDuplicates(second, false);
   await wait(() => expect(second.status()).toBeNull());
   expect(h.starts).toHaveLength(1);
+  expect(h.outputs.get('different-key')).toBe('declined');
+  expect(h.outputs.get('A')).toBe('saved');
   expect(h.counts.at(-1)).toMatchObject({ saved: 0, skipped: 1, failed: 0 });
 
   h.effects.resolve = async () => ({ kind: 'ready', width: 720, height: 600, url: url + '2' });
@@ -172,6 +174,163 @@ it('remembers only fingerprints of saved URLs across tabs and worker restarts', 
   const fresh = openStore();
   await fresh.load();
   expect(fresh.hasDownloaded(hash)).toBe(false);
+});
+
+it('includes the duplicate question in the very first recoverable queue state', async () => {
+  const session = sessionStorageMock();
+  const checkpoint = sessionStorageMock();
+  const write = session.set;
+  vi.spyOn(session, 'set').mockImplementationOnce(async (records) => {
+    await checkpoint.set(records);
+    await write(records);
+  });
+  const h = harness(openStore(session));
+  await h.queue.begin(target, ['new', 'saved'], 'parallel', {}, { saved: ['saved'], links: [] });
+  const restored = new Queue(openStore(checkpoint), h.effects);
+  await restored.restore();
+  expect(restored.status()?.duplicate).toEqual({ selection: 0, multiple: true, inProgress: false });
+  expect(h.starts).toHaveLength(0);
+  await answerDuplicates(restored, false);
+  await wait(() => expect(h.starts.map(({ key }) => key)).toEqual(['new']));
+  await h.finish('new', restored);
+  expect(restored.status()).toBeNull();
+});
+
+it.each(['sequential', 'parallel'] as const)('asks before starting a %s selection with a saved image last', async (mode) => {
+  const h = harness();
+  const resolve = vi.spyOn(h.effects, 'resolve');
+  const fresh = keysFor(14);
+  const keys = [...fresh, 'saved'];
+  await h.queue.begin(target, keys, mode, {}, { saved: ['saved'], links: [] });
+  expect(h.queue.status()).toMatchObject({
+    active: 0, total: 15, duplicate: { selection: 0, multiple: true },
+  });
+  expect(resolve).not.toHaveBeenCalled();
+  expect(h.starts).toHaveLength(0);
+
+  const resumed = new Queue(h.store, h.effects);
+  await resumed.restore();
+  expect(resumed.status()).toEqual(h.queue.status());
+  expect(resolve).not.toHaveBeenCalled();
+  await answerDuplicates(resumed, false);
+  expect(h.outputs.get('saved')).toBe('declined');
+  await wait(() => expect(h.starts).toHaveLength(mode === 'parallel' ? 12 : 1));
+  expect(h.starts.some(({ key }) => key === 'saved')).toBe(false);
+  expect(resumed.status()).toMatchObject({ skipped: 1, duplicate: undefined });
+  await resumed.cancel(resumed.status()!.id);
+});
+
+it('checks exact links across tabs before dispatch and rechecks the source after approval', async () => {
+  const session = sessionStorageMock();
+  const stores = openStores(session);
+  const h = harness(stores.forTab(5));
+  const url = 'https://photos.test/a.jpg?token=private';
+  h.effects.resolve = async () => ({ kind: 'ready', width: 720, height: 600, url });
+  await h.queue.begin(target, ['original'], 'parallel');
+  await wait(() => expect(h.starts).toHaveLength(1));
+  await h.finish('a');
+
+  const second = new Queue(stores.forTab(8), h.effects);
+  const resolve = vi.spyOn(h.effects, 'resolve').mockImplementation(async (_, entry) => ready(entry.key));
+  await second.begin({ ...target, tabId: 8 }, ['copy', 'new'], 'sequential', { bottomUp: true }, {
+    saved: [], links: [['copy', url], ['new', url + '2']],
+  });
+  expect(second.status()?.duplicate?.multiple).toBe(true);
+  expect(resolve).not.toHaveBeenCalled();
+  expect(h.starts).toHaveLength(1);
+  expect(JSON.stringify(await session.get(await session.getKeys()))).not.toContain('private');
+  await answerDuplicates(second, true);
+  await wait(() => expect(h.starts[1]?.key).toBe('new'));
+  await h.finish('new', second);
+  await wait(() => expect(h.starts[2]?.key).toBe('copy'));
+  await h.finish('copy', second);
+  expect(second.status()).toBeNull();
+});
+
+it('holds a mixed drag until the user answers while an earlier click can finish', async () => {
+  const h = harness();
+  const options = { onDemand: true };
+  await h.queue.begin(target, ['running'], 'parallel', options);
+  await wait(() => expect(h.starts).toHaveLength(1));
+  await h.queue.begin(target, ['new', 'old'], 'parallel', options, { saved: ['old'], links: [] });
+  expect(h.queue.status()?.duplicate).toMatchObject({ selection: 1, multiple: true });
+  await h.finish('running');
+  expect(h.starts).toHaveLength(1);
+  await answerDuplicates(h.queue, false, 1);
+  await wait(() => expect(h.starts[1]?.key).toBe('new'));
+  await h.finish('new');
+  expect(h.outputs.get('old')).toBe('declined');
+  expect(h.queue.status()).toBeNull();
+});
+
+it('keeps separate answers for two drags submitted before the first prompt closes', async () => {
+  const h = harness();
+  const options = { onDemand: true };
+  await h.queue.begin(target, ['A', 'B'], 'parallel', options, { saved: ['B'], links: [] });
+  await h.queue.begin(target, ['C', 'D'], 'parallel', options, { saved: ['D'], links: [] });
+  await answerDuplicates(h.queue, false, 0);
+  expect(h.queue.status()?.duplicate).toMatchObject({ selection: 1, multiple: true });
+  expect(h.outputs.get('B')).toBe('declined');
+  expect(h.starts).toHaveLength(0);
+  await answerDuplicates(h.queue, true, 1);
+  await wait(() => expect(h.starts.map(({ key }) => key).sort()).toEqual(['A', 'C', 'D']));
+  await h.queue.cancel(h.queue.status()!.id);
+});
+
+it('keeps the single-image prompt for a second click when both duplicates resolve together', async () => {
+  const h = harness();
+  const options = { onDemand: true };
+  const first = Promise.withResolvers<Resolution>();
+  const second = Promise.withResolvers<Resolution>();
+  h.effects.resolve = (_, entry) => (entry.key === 'A' ? first : second).promise;
+  vi.spyOn(h.store, 'hasDownloaded').mockReturnValue(true);
+  await h.queue.begin(target, ['A'], 'parallel', options);
+  await h.queue.begin(target, ['B'], 'parallel', options);
+  first.resolve(ready('A'));
+  await wait(() => expect(h.queue.status()?.duplicate?.selection).toBe(0));
+  second.resolve(ready('B'));
+  await wait(() => expect(h.queue.status()?.active).toBe(0));
+  const resumed = new Queue(h.store, h.effects);
+  await resumed.restore();
+  await answerDuplicates(resumed, false);
+  expect(resumed.status()?.duplicate).toEqual({ selection: 1, multiple: false, inProgress: false });
+  await answerDuplicates(resumed, false, 1);
+  expect(resumed.status()).toBeNull();
+  expect(h.starts).toHaveLength(0);
+});
+
+it('still asks about a saved image when the rest of a drag is already downloading', async () => {
+  const h = harness();
+  const options = { onDemand: true };
+  await h.queue.begin(target, ['busy'], 'parallel', options);
+  await wait(() => expect(h.starts).toHaveLength(1));
+  await h.queue.begin(target, ['busy', 'old'], 'parallel', options, { saved: ['old'], links: [] });
+  expect(h.queue.status()?.duplicate).toMatchObject({ selection: 1, multiple: false });
+  await answerDuplicates(h.queue, false, 1);
+  await h.finish('busy');
+  expect(h.starts).toHaveLength(1);
+  expect(h.outputs.get('old')).toBe('declined');
+  expect(h.queue.status()).toBeNull();
+});
+
+it('checks active links across tabs before starting a mixed selection', async () => {
+  const h = harness();
+  const tabs = new TabQueues(openStores(sessionStorageMock()), h.effects);
+  const first = await tabs.forTab(5);
+  const second = await tabs.forTab(8);
+  await first.begin(target, ['active'], 'parallel');
+  await wait(() => expect(h.starts).toHaveLength(1));
+  await second.begin({ ...target, tabId: 8 }, ['new', 'copy'], 'parallel', {}, {
+    saved: [], links: [['copy', 'https://photos.test/active.jpg']],
+  });
+  expect(second.status()?.duplicate).toMatchObject({ multiple: true, inProgress: true });
+  expect(h.starts).toHaveLength(1);
+  await tabs.close(5);
+  await answerDuplicates(second, false);
+  await wait(() => expect(h.starts[1]?.key).toBe('new'));
+  await h.finish('new', second);
+  expect(h.outputs.get('copy')).toBe('declined');
+  expect(second.status()).toBeNull();
 });
 
 it.each(['sequential', 'parallel'] as const)('asks once and skips only duplicate URLs in a %s batch', async (mode) => {
@@ -191,8 +350,9 @@ it.each(['sequential', 'parallel'] as const)('asks once and skips only duplicate
   await wait(() => expect(h.queue.status()).toBeNull());
   expect(resolve).toHaveBeenCalledTimes(3);
   expect(h.starts).toHaveLength(3);
-  expect(h.outputs.get('A')).toBe('saved');
-  expect(h.outputs.get('B')).toBe('saved');
+  expect(h.outputs.get('A')).toBe('declined');
+  expect(h.outputs.get('B')).toBe('declined');
+  expect(h.outputs.get('new')).toBe('saved');
   expect(h.counts.at(-1)).toMatchObject({ saved: 1, skipped: 2, failed: 0 });
 });
 
@@ -651,6 +811,103 @@ it('keeps the X author for sequential response naming after a worker restart', a
     'Photo_Artist/Photo_Artist 260102030406789.webp',
   );
   await h.finish('A', resumed);
+});
+
+it.each(['parallel', 'sequential'] as const)('skips GIFs by default in %s mode', async (mode) => {
+  const h = harness();
+  h.effects.resolve = async (_, entry) => ({
+    kind: 'ready',
+    url: 'https://photos.test/' + entry.key,
+    width: 1200,
+    height: 900,
+  });
+  await h.queue.begin(target, ['photo.GIF?v=1', 'image?format=gif', 'keep.png'], mode);
+  await wait(() => expect(h.starts).toHaveLength(1));
+  expect(h.starts[0].key).toBe('keep');
+  await h.finish('keep');
+  await wait(() => expect(h.queue.status()).toBeNull());
+  expect(h.counts.at(-1)).toMatchObject({ skipped: 2, saved: 1, failed: 0 });
+  expect(h.outputs.get('photo.GIF?v=1')).toBe('skipped');
+  expect(h.outputs.get('image?format=gif')).toBe('skipped');
+});
+
+it('uses the size and folder settings from each click while a previous download is active', async () => {
+  const h = harness();
+  h.effects.resolve = async (_, entry) => ({
+    kind: 'ready',
+    url: 'https://photos.test/' + entry.key + '.jpg',
+    width: entry.key === 'small' ? 320 : 900,
+    height: 600,
+  });
+  await h.queue.begin(target, ['first'], 'parallel', { onDemand: true, ignoreSmall: true });
+  await wait(() => expect(h.starts).toHaveLength(1));
+  await h.queue.begin(target, ['small', 'large'], 'parallel', {
+    onDemand: true,
+    ignoreSmall: false,
+    handleFolder: true,
+  });
+  await wait(() => expect(h.starts.length + (h.queue.status()?.skipped ?? 0)).toBe(3));
+  expect(h.starts[0].name).not.toContain('/');
+  expect(h.starts.slice(1).map(({ key }) => key).sort()).toEqual(['large', 'small']);
+  for (const { name } of h.starts.slice(1)) {
+    expect(name).toMatch(/^UserHandle\/UserHandle \d{15}\.jpg$/);
+  }
+  for (const { key } of h.starts) {
+    await h.finish(key);
+  }
+  expect(h.counts.at(-1)).toMatchObject({ skipped: 0, saved: 3 });
+});
+
+it('uses the GIF setting from each click while a previous download is active', async () => {
+  const h = harness();
+  const options = { onDemand: true, ignoreGifs: true };
+  await h.queue.begin(target, ['first'], 'parallel', options);
+  await wait(() => expect(h.starts).toHaveLength(1));
+  await h.queue.begin(target, ['second'], 'parallel', { ...options, ignoreGifs: false });
+  await wait(() => expect(h.starts).toHaveLength(2));
+  const filename = (id: number, key: string) =>
+    h.queue.filename(id, 'https://photos.test/' + key + '.jpg', 'image/gif');
+  expect(await filename(1, 'first')).toBeUndefined();
+  expect(h.files.get(1)?.state).toBe('interrupted');
+  expect(h.outputs.get('first')).toBe('skipped');
+  expect(await filename(2, 'second')).toMatch(/\.gif$/);
+  h.files.get(2)!.mime = 'image/gif';
+  await h.finish('second');
+  expect(h.counts.at(-1)).toMatchObject({ skipped: 1, saved: 1, failed: 0, cancelling: false });
+});
+
+it('skips a GIF when Chrome reports its type before the filename event', async () => {
+  const h = harness();
+  const search = h.effects.search;
+  h.effects.search = async (id) => {
+    const file = await search(id);
+    return file && id === 1 ? { ...file, mime: 'image/gif' } : file;
+  };
+  await h.queue.begin(target, ['opaque', 'next'], 'sequential');
+  await wait(() => expect(h.starts[1]?.key).toBe('next'));
+  expect(h.files.get(1)?.state).toBe('interrupted');
+  expect(h.outputs.get('opaque')).toBe('skipped');
+  expect(await h.queue.filename(1, 'https://photos.test/opaque.jpg', 'image/gif')).toBeUndefined();
+  await h.finish('next');
+  expect(h.counts.at(-1)).toMatchObject({ skipped: 1, saved: 1, failed: 0, cancelling: false });
+});
+
+it('skips a GIF detected during recovery and continues the sequential batch', async () => {
+  const h = harness();
+  const batch = await h.store.create(target, ['opaque', 'next'], 'sequential', {
+    ignoreGifs: true,
+  });
+  const first = batch.entries[0];
+  first.state = 'transferring';
+  first.downloadId = 99;
+  await h.store.save(batch, [first]);
+  h.files.set(99, { id: 99, state: 'in_progress', mime: 'image/gif' });
+  await h.queue.restore();
+  await wait(() => expect(h.starts[0]?.key).toBe('next'));
+  expect(h.files.get(99)?.state).toBe('interrupted');
+  expect(h.outputs.get('opaque')).toBe('skipped');
+  await h.finish('next');
+  expect(h.counts.at(-1)).toMatchObject({ skipped: 1, saved: 1, failed: 0, cancelling: false });
 });
 
 it('filters resolved dimensions, including both boundaries, and restores author folders', async () => {

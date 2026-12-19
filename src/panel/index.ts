@@ -212,6 +212,15 @@ async function checkProgress() {
   }
 }
 
+// Chrome can dismiss both stacked dialogs with one Escape and cancel the whole batch.
+duplicates.onkeydown = (event) => {
+
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    button('skip-duplicates').click();
+  }
+};
+
 function confirmDuplicates(state?: Progress) {
 
   duplicates.onsubmit = null;
@@ -228,7 +237,7 @@ function confirmDuplicates(state?: Progress) {
   } = state;
 
   document.getElementById('duplicate-message')!.textContent = multiple
-    ? 'Some images were saved this session or are downloading now. Save another copy of each duplicate? New images will download either way.'
+    ? 'Some images were already saved. New images will be saved.'
     : inProgress
       ? 'This image is already downloading. Do you want another copy?'
       : 'You already saved this image during this Chrome session.';
