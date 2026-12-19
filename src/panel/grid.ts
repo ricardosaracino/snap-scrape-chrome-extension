@@ -206,8 +206,6 @@ export class Grid {
       (commit) => this.finishBox(commit),
     );
 
-    this.bindScrollControls();
-
     this.canvas.addEventListener('focusin', (event) => {
 
       if (
@@ -404,7 +402,21 @@ export class Grid {
     }
   }
 
-  private bindScrollControls() {
+  bindScrollControls(zoom: number | undefined, saveZoom: (size: number) => void) {
+
+    if (zoom !== undefined && Number.isSafeInteger(zoom) && zoom >= minSize) {
+      this.preferredSize = zoom;
+      this.resize();
+    }
+
+    // Only user input changes the saved zoom. Chrome can resize the panel during startup.
+    const zoomTo = (size: number) => {
+
+      this.preferredSize = Math.max(minSize, size);
+      this.resize();
+
+      saveZoom(this.preferredSize);
+    };
 
     let wheelPoint: { x: number; y: number } | undefined;
 
@@ -428,9 +440,9 @@ export class Grid {
       this.followPhoto('hover');
     });
 
-    this.smaller.onclick = () => this.resize(Math.floor((this.size - 1) / sizeStep) * sizeStep);
+    this.smaller.onclick = () => zoomTo(Math.floor((this.size - 1) / sizeStep) * sizeStep);
 
-    this.larger.onclick = () => this.resize(this.preferredSize + sizeStep);
+    this.larger.onclick = () => zoomTo(this.preferredSize + sizeStep);
 
     const ctrlOnly = (event: KeyboardEvent | WheelEvent) =>
       event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey;
@@ -448,7 +460,7 @@ export class Grid {
       if (ctrlOnly(event) && event.key === '0') {
         event.preventDefault();
         previous = undefined;
-        this.resize(defaultSize);
+        zoomTo(defaultSize);
       }
     });
 
@@ -511,15 +523,13 @@ export class Grid {
     );
   }
 
-  private resize(preferred = this.preferredSize) {
+  private resize() {
 
     const available = this.viewport.clientWidth - 24;
 
     if (available <= 0) {
       return;
     }
-
-    this.preferredSize = Math.max(minSize, preferred);
 
     // Limit zoom-in to the panel width, but let a narrower panel pan across a zoomed image.
     const size = Math.min(this.preferredSize, Math.max(available, this.size));

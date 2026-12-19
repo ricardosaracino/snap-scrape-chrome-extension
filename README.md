@@ -44,9 +44,11 @@ Scroll the **side panel** to browse images. The controls at the top right of the
 | **Full screen** (four corners)   | Hide the panel header and footer. Click the inward-facing corners to bring them back.                                                  |
 | **Refresh** (circular arrow)     | Rescan the same feed while keeping the selection and scroll position.                                                                  |
 
+Snap Scrape remembers **zoom**, **Full screen** and **Scroll sync** for each tab, even if you close and reopen its panel. New panels start with your last choice for each control. Restarting Chrome resets zoom to 100% and turns off Full screen and Scroll sync.
+
 ### Browsing X and Twitter
 
-**Scroll sync** is off by default in each tab. On timelines, profiles, Media grids and searches, click the paired arrows beside **Full screen** to turn it on. The button appears only when sync is available. Snap Scrape remembers your choice until you close the tab.
+On timelines, profiles, Media grids and searches, click the paired arrows beside **Full screen** to turn **Scroll sync** on or off. The button appears only when sync is available.
 
 With sync on, scrolling the feed brings the same posts into view in the gallery. When you scroll the gallery down, X follows the photo at the bottom right. Scroll up and X follows the photo at the top left. If you reverse direction, X gradually shifts between those photos as you scroll. Move the pointer to a thumbnail and pause, or focus it with **Tab**, to bring its post into view.
 

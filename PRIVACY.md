@@ -1,6 +1,6 @@
 # Snap Scrape Privacy Policy
 
-Last updated December 18, 2026
+Last updated December 19, 2026
 
 Snap Scrape helps you find and save images from a tab you choose. Clicking its toolbar action starts a scan in that tab. The extension runs on your device and has no backend, advertising or analytics. It does not send the developer your browsing activity, image links or files.
 
@@ -10,7 +10,7 @@ Snap Scrape reads the page address, headings, author names or handles, post iden
 
 As you scroll the source page, Snap Scrape updates the gallery. Refresh scans the current page again. On supported sites, an open panel can reconnect when you navigate in the same tab.
 
-On X and Twitter, Snap Scrape remembers post positions in page memory to help find photos again. Scroll sync is off by default in each tab. If you enable it, the gallery follows the feed as you scroll. Scrolling the gallery, hovering over a thumbnail or focusing it with the keyboard can then scroll the feed to the matching post. Scrolling can cause the site to load more posts.
+On X and Twitter, Snap Scrape remembers post positions in page memory to help find photos again. Scroll sync is off at the start of each browser session. New panels use your last choice for Scroll sync during that session. When Scroll sync is on, the gallery follows the feed as you scroll. Scrolling the gallery, hovering over a thumbnail or focusing it with the keyboard can then scroll the feed to the matching post. Scrolling can cause the site to load more posts.
 
 When you choose Open on X, Snap Scrape clicks the photo link in the current tab and may use the viewer’s arrows to reach that photo. It keeps a reference to the feed’s navigation entry in page memory so you can return to it. X can receive requests for the photos you open.
 

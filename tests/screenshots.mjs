@@ -14,6 +14,7 @@ import { center, connectPanel, extension, launchBrowser, mouse, tileCenter, unti
 
 const store = process.argv.includes('--store');
 const out = store ? 'assets/store' : 'assets/screenshots';
+const screenshots = new Map();
 const native = process.platform === 'win32' && !process.argv.includes('--headless');
 
 function powershell(script, ...args) {
@@ -85,6 +86,7 @@ async function capture(context) {
 
   async function snapshot(name) {
     const path = resolve(out, name + '.png');
+    screenshots.set(name, path);
     await until(() => panel.inspect('!document.getAnimations().length'), 'panel animations');
     if (native) {
       const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
@@ -181,7 +183,19 @@ async function capture(context) {
 async function storeArtwork() {
   const browser = await chromium.launch({ channel: 'chromium' });
   try {
-    const page = await browser.newPage({ viewport: { width: 128, height: 128 } });
+    // Keep upload copies separate from the README images, icon and promotional tiles.
+    const page = await browser.newPage({ viewport: { width, height } });
+    assert.ok(screenshots.size >= 1 && screenshots.size <= 5);
+    await mkdir('release/screenshots', { recursive: true });
+    for (const [name, path] of screenshots) {
+      await page.goto(pathToFileURL(path).href);
+      const image = page.locator('img');
+      assert.deepEqual(await image.evaluate(img => [img.naturalWidth, img.naturalHeight]), [1280, 800]);
+      await page.screenshot({ path: `release/screenshots/${name}.jpg`, quality: 97 });
+    }
+    console.log(`Store screenshots ready in release/screenshots (${screenshots.size} JPEGs, 1280 × 800)`);
+
+    await page.setViewportSize({ width: 128, height: 128 });
     const icon = await readFile('src/icons/icon96.png', 'base64');
     await page.setContent(`<!doctype html><body style="margin:16px">
       <img style="display:block" src="data:image/png;base64,${icon}"></body>`);

@@ -139,6 +139,15 @@ async function resetZoom(panel) {
   }
 }
 
+async function checkView(panel, size, fullscreen) {
+  assert.deepEqual(await panel.inspect(`[
+    document.querySelector('.tile').offsetWidth,
+    document.querySelector('#fullscreen').ariaPressed,
+    document.querySelector('header').checkVisibility(),
+    document.querySelector('footer').checkVisibility(),
+  ]`), [size, String(fullscreen), !fullscreen, !fullscreen]);
+}
+
 async function checkScrollShortcuts(panel) {
   const size = () => panel.inspect('document.querySelector(".tile").offsetWidth');
   const left = () => panel.inspect('document.querySelector("#viewport").scrollLeft');
@@ -2055,6 +2064,12 @@ test(
     await panel.send('Fetch.disable');
     stopPreviews();
 
+    await panel.click('#scroll-sync');
+    await checkScrollSync(panel, true);
+    await wheel(panel, 100, ctrl);
+    await until(() => panel.inspect('document.querySelector(".tile").offsetWidth === 128'), 'smaller previews');
+    await panel.click('#fullscreen');
+
     // Host permissions alone must never open a panel or start scanning a second tab.
     const other = await context.newPage();
     const otherUrl = 'https://www.patreon.com/Other';
@@ -2089,6 +2104,20 @@ test(
     assert.equal(await scanned(), false);
     const otherPanel = await open(other, otherId);
     await otherPanel.count(0, 1);
+    await checkView(otherPanel, 128, true);
+    await checkScrollSync(otherPanel, null);
+    await otherPanel.click('#fullscreen');
+    await resetZoom(otherPanel);
+    const timeline = 'https://x.com/home';
+    await other.route(timeline, (route) => route.fulfill({ contentType: 'text/html', body: '<main></main>' }));
+    await other.goto(timeline);
+    await until(() => otherPanel.inspect('document.querySelector("#scroll-sync").checkVisibility()'),
+      'inherited scroll sync on a supported page');
+    await checkScrollSync(otherPanel, true);
+    await otherPanel.click('#scroll-sync');
+    await other.goto(otherUrl);
+    await otherPanel.count(0, 1);
+    await checkView(otherPanel, 160, false);
     assert.ok(await otherPanel.inspect('!document.querySelector("#advanced-mode").checked'));
     await otherPanel.click('.tile');
     await until(() => f.active.has(69), 'new tab downloads its first selection on demand');
@@ -2131,10 +2160,17 @@ test(
     await page.bringToFront();
     await until(() => panel.inspect('!document.hidden && !document.querySelector("#download").disabled'), 'independent download available');
     assert.ok(await panel.inspect('!document.querySelector("dialog").open'));
-    await panel.click('#close');
+    await checkView(panel, 128, true);
+    await worker.evaluate((tabId) => chrome.sidePanel.close({ tabId }), tabId);
     await until(async () => (await panels()).length === 1, 'first panel closed');
     panel = await open();
     await panel.count(2, 2);
+    await checkView(panel, 128, true);
+    await checkScrollSync(panel, true);
+    await panel.click('#fullscreen');
+    await resetZoom(panel);
+    await panel.click('#scroll-sync');
+    t.diagnostic('New panels inherited zoom, full screen and scroll sync. Reopening restored the tab’s own view.');
     assert.deepEqual(await options(panel), [false, false, false, false, false]);
     assert.deepEqual(await options(otherPanel), [false, true, true, false, true]);
     assert.ok(await panel.inspect('!document.querySelector("#download").disabled'));
@@ -2470,6 +2506,9 @@ test(
 
     // Relaunch the same profile so persistent preferences would be visible.
     await twinPanel.toggleOptions('#bottom-up', '#handle-folder');
+    await twinPanel.click('#larger');
+    await twinPanel.click('#fullscreen');
+    await checkView(twinPanel, 192, true);
     const defaults = await worker.evaluate(() => chrome.storage.session.get(['bottom-up', 'ignore-small', 'handle-folder']));
     const [, , bottomUp, ignoreSmall, handleFolder] = await options(twinPanel);
     assert.deepEqual(defaults, { 'bottom-up': bottomUp, 'ignore-small': ignoreSmall, 'handle-folder': handleFolder });
@@ -2521,6 +2560,7 @@ test(
     assert.deepEqual(await options(freshPanel), defaultOptions);
     await freshPanel.toggleOptions('#ignore-small');
     await freshPanel.count(0, 50);
+    await checkView(freshPanel, 160, false);
     assert.equal(await freshPanel.inspect('document.querySelector("#advanced-mode").checked'), false);
     assert.equal(await freshPanel.inspect('localStorage.length'), 0);
     assert.deepEqual(await persistentData(), { local: [], sync: [], databases: [] });

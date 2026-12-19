@@ -20,7 +20,7 @@ The release command checks lint and formatting, runs unit tests, validates the l
 | Suggested category          | [Productivity → Tools](https://chromewebstore.google.com/category/extensions/productivity/tools)                                  |
 | Pricing                     | Free                                                                                                                              |
 | Store icon                  | [128 × 128 PNG](assets/store/icon-128.png)                                                                                        |
-| Screenshots in order        | [Four 1280 × 800 PNGs](#listing-screenshots)                                                                                      |
+| Screenshots in order        | [Four 1280 × 800 JPEGs](#listing-screenshots)                                                                                     |
 | Optional promotional images | [Small](assets/store/small-440x280.png) and [marquee](assets/store/marquee-1400x560.png)                                          |
 | Privacy policy              | Publish `release/privacy.html` on an HTTPS site you control and enter its public URL. The file includes its own styles and icons. |
 
@@ -28,7 +28,9 @@ The store reads the short description from [manifest.json](src/manifest.json). U
 
 ## Listing screenshots
 
-Run `npm run screenshots:store` to capture the current build with the [local photo albums](tests/fixtures/photos/README.md). The first screenshot shows a drag in progress. The next three follow a separate seven-photo selection from review through completion. Upload the four PNGs in numerical order.
+Run `npm run screenshots:store` and upload the four **1280 × 800 JPEGs** from `release/screenshots/` in numerical order. The images in `assets/screenshots/` are sized for the README. The icon and promotional tiles have separate fields in the dashboard.
+
+The numbered PNGs in `assets/store/` are 24-bit RGB originals without transparency. The first shows a drag in progress in the [local photo albums](tests/fixtures/photos/README.md). The next three follow a seven-photo selection from review through completion.
 
 | 1. Drag to select                                                                                                                   | 2. Review a batch                                                                                                                                                                       |
 |-------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -44,11 +46,11 @@ Snap Scrape checks for matching download links across tabs. If an image is alrea
 
 Prefer to review first? Turn on Batch Mode. Pick individual photos or use Select All and Deselect All. On X and Twitter, photos fill one continuous grid. On pages with post headings, click a heading to select the whole post. Check the selected count, then click Download. Images discovered later wait for the next batch.
 
-On supported X and Twitter feeds, click the paired arrows to turn on Scroll sync. It starts off in each tab. When enabled, scroll the feed or the gallery and the other follows. Pause over a thumbnail or focus it with Tab to bring its post into view. Keep scrolling down at the end of the gallery to load more photos.
+On supported X and Twitter feeds, click the paired arrows to turn Scroll sync on or off. When enabled, scroll the feed or the gallery and the other follows. Pause over a thumbnail or focus it with Tab to bring its post into view. Keep scrolling down at the end of the gallery to load more photos.
 
 Open on X works with or without Scroll sync. Click the arrow at the bottom right of a thumbnail to view the photo without downloading it. Click another thumbnail’s arrow to switch photos, or click × on the active thumbnail to return to the feed.
 
-On other pages, scroll the source page to find more images. Refresh rescans the page while keeping your place. Each tab has its own gallery and selection.
+On other pages, scroll the source page to find more images. Refresh rescans the page while keeping your place. Each tab has its own gallery and selection. New panels use your last choices for zoom, Full screen and Scroll sync until you restart Chrome. Existing tabs keep their own views.
 
 Resize thumbnails with the minus and plus buttons, or hold Ctrl and scroll over the gallery. Scroll up to zoom in or down to zoom out. Press Ctrl + 0 in the panel to reset to 100%. If a thumbnail is wider than the panel, hold Shift and scroll to move left or right.
 
