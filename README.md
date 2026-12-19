@@ -2,7 +2,9 @@
 
 Snap Scrape collects images from the current tab in Chrome’s side panel. Click a thumbnail to save one image, drag across several to save them together, or turn on **Batch Mode** to review your choices before downloading.
 
-[Install](#install-from-source) · [Gallery controls](#gallery-controls) · [Batch Mode](#batch-mode) · [Settings](#settings) · [Duplicates](#duplicate-downloads) · [Development](#development) · [Store release](#chrome-web-store-release) · [Privacy](#privacy) · [License](#license)
+[**Install Snap Scrape from the Chrome Web Store**](https://chromewebstore.google.com/detail/snap-scrape/phjhhaebghiidafogammhkgmnodakgfa)
+
+[Install from source](#install-from-source) · [Gallery controls](#gallery-controls) · [Batch Mode](#batch-mode) · [Settings](#settings) · [Duplicates](#duplicate-downloads) · [Development](#development) · [Store release](#chrome-web-store-release) · [Privacy](#privacy) · [License](#license)
 
 ![Chrome showing a photo gallery beside Snap Scrape. A drag box covers eight Alpine Light thumbnails and the bottom left shows 8 selected, 0 saved, 0 failed.](assets/screenshots/default-drag.png)
 

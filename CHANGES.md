@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Improved
+
+- The README now links directly to Snap Scrape on the Chrome Web Store above the instructions for installing from source.
+
 ## [0.2.0] - Draft
 
 ### Added

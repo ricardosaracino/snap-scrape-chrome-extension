@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- You can now open the Chrome Web Store listing directly from the README.
+
 ## [0.2.0] - Draft
 
 - The gallery fills the panel. Post titles and progress stay visible as you scroll.
