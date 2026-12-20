@@ -6,6 +6,11 @@
 
 - The README now links directly to Snap Scrape on the Chrome Web Store above the instructions for installing from source.
 
+### Technical Changes
+
+- ESLint now flags blank lines between consecutive JavaScript and TypeScript imports, including CommonJS declarations and imports in tests.
+- Updated the project instructions to keep automated changes within this repository.
+
 ## [0.2.0] - Draft
 
 ### Added

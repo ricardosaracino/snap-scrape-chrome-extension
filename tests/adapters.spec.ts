@@ -439,19 +439,19 @@ describe('X and Twitter', () => {
     `<a href="/author/status/${status}/photo/${i}"><div data-testid="tweetPhoto"><img alt="Sunrise ${i}" src="https://pbs.twimg.com/media/${status}-${i}?format=jpg&amp;name=small"></div></a>`;
 
   it.each(['https://x.com/home', 'https://twitter.com/home', 'https://x.com/i/lists/123'])(
-      'finds each photo author on %s without using the page name or mentions',
-      (url) => {
-        fixture(`<article>
+    'finds each photo author on %s without using the page name or mentions',
+    (url) => {
+      fixture(`<article>
         <div data-testid="User-Name"><span>Artist</span><span>@Lake_View</span></div>
         <div data-testid="tweetText">Thanks @Other</div>
         ${anchor(91, 1).replace('/author/', '/i/')}
       </article>
       <article>${anchor(92, 1).replace('/author/', '/Hilltops/')}</article>
       <article>${anchor(93, 1).replace('/author/', '/i/')}</article>`, url);
-        expect(site(url).discover(document).map((post) => post.author)).toEqual([
-          'Lake_View', 'Hilltops', 'Images',
-        ]);
-      },
+      expect(site(url).discover(document).map((post) => post.author)).toEqual([
+        'Lake_View', 'Hilltops', 'Images',
+      ]);
+    },
   );
 
   it('only offers feed scrolling on X timelines, searches, profiles and Media grids', () => {
@@ -474,7 +474,7 @@ describe('X and Twitter', () => {
     const offsets = [200, 600, 600, 1000];
     for (const [i, image] of Array.from(document.images).entries()) {
       vi.spyOn(image, 'getBoundingClientRect').mockImplementation(() =>
-          new DOMRect(0, offsets[i] + window.innerHeight / 2 - window.scrollY - 50, 100, 100));
+        new DOMRect(0, offsets[i] + window.innerHeight / 2 - window.scrollY - 50, 100, 100));
     }
     feed.discover(document);
     expect(feed.feedPosition!()).toBeUndefined();

@@ -12,6 +12,16 @@ module.exports = defineConfig(
   globalIgnores(['.angular/**', 'coverage/**', 'dist/**', 'release/**', 'out-tsc/**', 'tmp/**']),
 
   {
+    files: ['**/*.{ts,tsx,mts,cts,js,mjs,cjs}'],
+    rules: {
+      'padding-line-between-statements': [
+        'error',
+        { blankLine: 'never', prev: ['import', 'cjs-import'], next: ['import', 'cjs-import'] },
+      ],
+    },
+  },
+
+  {
     files: ['**/*.{ts,js,mjs,cjs}'],
     ignores: testFiles,
     plugins: { prettier },
@@ -27,7 +37,7 @@ module.exports = defineConfig(
   },
 
   {
-    files: ['**/*.ts'],
+    files: ['**/*.{ts,tsx,mts,cts}'],
     extends: [eslint.configs.recommended, ...tseslint.configs.recommended],
   },
 

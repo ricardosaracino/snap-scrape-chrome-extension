@@ -1,3 +1,8 @@
+# Project rules
+
+- Never modify another project. Limit edits and automated fixes to this repository.
+- Keep consecutive JavaScript and TypeScript imports together without blank lines, including type-only imports, side-effect imports, and CommonJS `require()` declarations. Preserve the blank line after the import block.
+
 # TypeScript changes
 
 Whenever you create or edit a `.ts`, `.tsx`, `.mts`, or `.cts` file, run the following steps before handing back the work. Include tests and declaration files. Run commands from the owning package directory.
