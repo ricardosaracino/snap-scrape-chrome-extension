@@ -11,8 +11,16 @@ const manifest = JSON.parse(await readFile('dist/manifest.json', 'utf8'));
 
 const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 
+const lock = JSON.parse(await readFile('package-lock.json', 'utf8'));
+
 assert.equal(manifest.manifest_version, 3);
 assert.equal(manifest.version, pkg.version, 'Update the manifest and package versions together');
+assert.equal(lock.version, pkg.version, 'Update the version in package-lock.json');
+assert.equal(
+  lock.packages[''].version,
+  pkg.version,
+  'Update the root package in package-lock.json',
+);
 assert.ok(manifest.description.trim() && manifest.description.length <= 132);
 assert.ok(manifest.icons[128]);
 

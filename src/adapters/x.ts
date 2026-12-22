@@ -267,8 +267,9 @@ export const twitter: Site = {
 
         const images = [...post.images];
 
-        for (const [index, src] of result.urls.entries()) {
-          addImage(images, mediaFor(src, index));
+        // The first photo is already present with its live thumbnail and dimensions.
+        for (let index = 1; index < result.urls.length; index++) {
+          addImage(images, mediaFor(result.urls[index], index));
         }
 
         if (images.length > 1) {
@@ -376,10 +377,13 @@ export const twitter: Site = {
         const visible = focus && viewerPhotos(root, focus);
 
         if (visible) {
-          const post = posts.get(visible.id) ?? visible;
+          const post = posts.get(visible.id);
 
-          visible.images.forEach((image) => addImage(post.images, image));
-          posts.set(post.id, post);
+          if (post) {
+            visible.images.forEach((image) => addImage(post.images, image));
+          } else {
+            posts.set(visible.id, visible);
+          }
         }
 
         for (const post of posts.values()) {

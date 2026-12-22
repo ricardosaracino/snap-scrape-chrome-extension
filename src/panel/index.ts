@@ -238,7 +238,7 @@ function confirmDuplicates(state?: Progress) {
   } = state;
 
   document.getElementById('duplicate-message')!.textContent = multiple
-    ? 'Some images were already saved. New images will be saved.'
+    ? 'Some images are already saved or downloading. Skip duplicates to save only new images.'
     : inProgress
       ? 'This image is already downloading. Do you want another copy?'
       : 'You already saved this image during this Chrome session.';
@@ -480,7 +480,7 @@ async function startDownload(action: HTMLButtonElement) {
     return;
   }
 
-  const keys = action === retry ? grid.failedKeys() : grid.selection();
+  const keys = grid.downloadKeys(action === retry);
 
   if (!advancedMode.checked) {
     await downloadPicks(keys);

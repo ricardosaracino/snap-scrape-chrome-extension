@@ -1,9 +1,9 @@
 import {
   imageFormat,
-  imageUrl,
   isSmall,
   minImageSize,
   parallelLimit,
+  parseImageUrl,
   urlFormat,
   type DownloadOptions,
   type Mode,
@@ -62,6 +62,11 @@ function optionsFor(batch: Batch, entry: Entry) {
 
   // Each click or drag keeps its own settings, even if it joins an active queue.
   return batch.selections.find(({ end }) => entry.position < end)?.options ?? batch.options;
+}
+
+function isFinished(entry: Entry) {
+
+  return entry.state !== 'pending' && !isLive(entry);
 }
 
 function promptForDuplicates(batch: Batch, selection: number, inProgress = false) {
@@ -184,6 +189,17 @@ export class Queue {
     this.urls.clear();
   }
 
+  private duplicateStatus(hash: string) {
+
+    const match = this.pool.matchingDownload(hash);
+
+    if (match) {
+      return match.state === 'saved' ? 'saved' : 'active';
+    }
+
+    return this.store.hasDownloaded(hash) ? 'saved' : undefined;
+  }
+
   private async findDuplicates({ saved, links }: DuplicateCheck) {
 
     const duplicates: Duplicates = new Map(saved.map((key) => [key, 'saved']));
@@ -192,12 +208,10 @@ export class Queue {
     await Promise.all(
       links.map(async ([key, url]) => {
 
-        const hash = await fingerprint(url);
+        const status = this.duplicateStatus(await fingerprint(url));
 
-        const match = this.pool.matchingDownload(hash);
-
-        if (match || this.store.hasDownloaded(hash)) {
-          duplicates.set(key, match && match.state !== 'saved' ? 'active' : 'saved');
+        if (status) {
+          duplicates.set(key, status);
         }
       }),
     );
@@ -298,10 +312,7 @@ export class Queue {
       // can replay downloads, and never fall back to disk.
       if (batch === this.current && !batch.cancelled) {
         console.warn('[Snap Scrape] Could not update the session queue. Stopping this batch.');
-        await this.stop(
-          batch,
-          changed.filter((entry) => !isLive(entry) && entry.state !== 'pending'),
-        );
+        await this.stop(batch, changed);
       }
 
       return false;
@@ -607,20 +618,23 @@ export class Queue {
       this.cursor++;
     }
 
-    const writes = [...new Set([...changed, ...launch])];
-
     const cancelling = batch.cancelled;
 
     // A pending duplicate can change state while this write is in flight.
     // Only count results that were final when we scheduled the write.
-    const finished = changed.filter((entry) => entry.state !== 'pending' && !isLive(entry));
+    const finished = changed.filter(isFinished);
 
     // Resolve replacements while the previous file's write commits. Dispatch still
     // waits for both the result and the replacement's own start checkpoint.
     const lookups = this.parallelProgress ? launch.map((entry) => this.lookup(batch, entry)) : [];
 
-    if (writes.length && !cancelling && !(await this.save(batch, writes))) {
-      return;
+    if (!cancelling && (changed.length || launch.length)) {
+      // During recovery a pending entry can also be in the new launch list.
+      const writes = launch.length ? [...new Set([...changed, ...launch])] : changed;
+
+      if (!(await this.save(batch, writes))) {
+        return;
+      }
     }
 
     if (batch !== this.current) {
@@ -688,9 +702,9 @@ export class Queue {
   // Check and claim a URL in the same turn, even when two tabs resolve it together.
   private deferDuplicate(batch: Batch, entry: Entry, hash: string) {
 
-    const match = this.pool.matchingDownload(hash);
+    const status = this.duplicateStatus(hash);
 
-    if (!match && !this.store.hasDownloaded(hash)) {
+    if (!status) {
       return false;
     }
 
@@ -718,7 +732,7 @@ export class Queue {
       this.pool.release(waiting, this);
     }
 
-    promptForDuplicates(batch, selection, !!match && match.state !== 'saved');
+    promptForDuplicates(batch, selection, status === 'active');
 
     entry.state = 'pending';
 
@@ -731,10 +745,10 @@ export class Queue {
 
     const result: Resolution = (await lookup) ?? { kind: 'unavailable' };
 
-    const url =
-      result.kind === 'ready' && result.width > 0 && result.height > 0 && imageUrl(result.url);
+    const image =
+      result.kind === 'ready' && result.width > 0 && result.height > 0 && parseImageUrl(result.url);
 
-    const hash = url && (await fingerprint(url));
+    const hash = image && (await fingerprint(image.href));
 
     await this.update(batch, async () => {
 
@@ -746,7 +760,7 @@ export class Queue {
         return;
       }
 
-      if (result.kind !== 'ready' || !url || !hash) {
+      if (result.kind !== 'ready' || !image || !hash) {
         entry.state =
           result.kind === 'noHighRes'
             ? 'skipped'
@@ -781,7 +795,9 @@ export class Queue {
         return;
       }
 
-      const format = urlFormat(url);
+      const url = image.href;
+
+      const format = urlFormat(image);
 
       if (skipGif(batch, entry, format)) {
         await this.advance(batch, [entry]);
@@ -940,13 +956,37 @@ export class Queue {
     }
   }
 
+  private activeDownload(id: number, url?: string, hash?: string) {
+
+    let pending: Entry | undefined;
+
+    for (const entry of this.active) {
+      if (entry.downloadId === id) {
+        return entry;
+      }
+
+      // A filename may arrive before download() returns an ID. Prefer an exact ID match.
+      if (
+        url !== undefined &&
+        !pending &&
+        entry.state === 'starting' &&
+        entry.downloadId === undefined &&
+        (hash ? entry.fingerprint === hash : this.urls.get(entry) === url)
+      ) {
+        pending = entry;
+      }
+    }
+
+    return pending;
+  }
+
   changed(id: number, change?: Omit<Transfer, 'id'>) {
 
     return this.update(this.current, async () => {
 
       const batch = this.current;
 
-      const entry = [...this.active].find((entry) => entry.downloadId === id);
+      const entry = this.activeDownload(id);
 
       if (batch && entry && this.isCurrent(batch, entry)) {
         await this.check(batch, entry, id, change);
@@ -966,16 +1006,7 @@ export class Queue {
         return;
       }
 
-      const entries = [...this.active];
-
-      const entry =
-        entries.find((value) => value.downloadId === id) ??
-        entries.find(
-          (value) =>
-            value.state === 'starting' &&
-            (hash ? value.fingerprint === hash : this.urls.get(value) === url) &&
-            value.downloadId === undefined,
-        );
+      const entry = this.activeDownload(id, url, hash);
 
       if (!entry) {
         return;
@@ -1061,6 +1092,9 @@ export class Queue {
 
   private async stop(batch: Batch, changed: Entry[]) {
 
+    // Restore also reports live entries. Collect those once in the cancellation loop below.
+    const updates = changed.filter(isFinished);
+
     if (!batch.cancelled) {
       batch.cancelled = true;
       batch.duplicate = undefined;
@@ -1073,8 +1107,8 @@ export class Queue {
     const transfers: Promise<void>[] = [];
 
     for (const entry of batch.entries) {
-      if (entry.state === 'pending' || isLive(entry)) {
-        changed.push(entry);
+      if (!isFinished(entry)) {
+        updates.push(entry);
 
         if (entry.downloadId === undefined) {
           entry.state = 'cancelled';
@@ -1091,13 +1125,13 @@ export class Queue {
     }
 
     // Chrome may already have completed a file when cancellation reached the worker.
-    const saved = changed.filter((entry) => entry.state === 'saved');
+    const saved = updates.filter((entry) => entry.state === 'saved');
 
     if (saved.length) {
       await this.store.save(batch, saved).catch(() => undefined);
     }
 
-    await this.advance(batch, changed);
+    await this.advance(batch, updates);
   }
 
   private async stopTransfer(entry: Entry, id: number) {

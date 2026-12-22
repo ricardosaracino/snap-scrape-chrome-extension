@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+- Large galleries scan faster and need fewer checks as you select photos.
+- A broken image link no longer stops the rest of the gallery from loading.
+- The duplicate warning now covers photos still downloading in another tab.
+
 ## [0.2.1] - Draft
 
 - The new toolbar and store icons match the fuchsia buttons, selections and progress indicators.
 - Scroll sync has a darker fuchsia background when it’s on or you hover over it.
-- You can now open the Chrome Web Store listing directly from the README.
+- The README includes close-ups of the side panel and a direct link to the Chrome Web Store.
 
 ## [0.2.0] - 2026-12-20
 

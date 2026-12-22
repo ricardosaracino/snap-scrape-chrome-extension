@@ -6,9 +6,9 @@ The [gallery](../gallery.html) and [promotional graphics](../promo.html) use loc
 
 Run the [screenshot commands](../../../README.md#regenerate-screenshots) from the project root. The [capture script](../../screenshots.mjs) serves the 15 photos locally in the album order below.
 
-- [Drag preview](../../../assets/screenshots/default-drag.png) shows the first four photos of each Alpine Light row. The script cancels the drag before releasing the mouse.
-- [Batch Mode](../../../assets/screenshots/batch-mode.png) and [Settings](../../../assets/screenshots/settings.png) show the first two Alpine Light photos and all five Pacific Tides photos selected.
-- The [store sequence](../../../STORE.md#listing-screenshots) saves those seven photos to a temporary Ridgeline folder. The script checks the saved count and removes the temporary profile and downloads.
+- [Drag preview](../../../assets/screenshots/panel-drag.png) shows the first four photos of each Alpine Light row. The script cancels the drag before releasing the mouse.
+- [Batch Mode](../../../assets/screenshots/panel-batch.png) and [Settings](../../../assets/screenshots/panel-settings.png) show the first two Alpine Light photos and all five Pacific Tides photos selected.
+- [Saved photos](../../../assets/screenshots/panel-saved.png) shows all seven downloads complete. The [store sequence](../../../STORE.md#listing-screenshots) also demonstrates saving them in a Ridgeline folder. Both runs check the saved count and remove the temporary profile and downloads.
 
 ## Alpine Light
 

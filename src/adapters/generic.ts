@@ -15,8 +15,9 @@ import { xAuthor } from './x';
 import { xHosts } from './x-grid';
 import { photoInfo } from './x-viewer';
 
-const containers =
-  'article, [role="article"], .gallery, [data-gallery], [role="group"], section, figure';
+const articles = 'article,[role="article"],.gallery,[data-gallery],section';
+
+const containers = articles + ',[role="group"],figure';
 
 // Different images can share a path. Keep their full URLs out of persisted download keys.
 const sourceIds = new Map<string, string>();
@@ -63,11 +64,9 @@ function media(image: HTMLImageElement, position: number): Media | undefined {
   };
 }
 
-function groupFor(image: HTMLImageElement) {
+function groupFor(container: Element | null) {
 
-  const container = image.closest(containers);
-
-  const article = image.closest('article,[role="article"],.gallery,[data-gallery],section');
+  const article = container?.closest(articles);
 
   const heading = article?.querySelector('h1,h2,h3,h4,[role="heading"]');
 
@@ -102,19 +101,29 @@ export const generic: Site = {
       context: context('generic', url, handle),
       supported: true,
       region: (element) =>
-        element.closest('article,[role="article"],.gallery,[data-gallery],section') ??
-        element.closest('figure,main,[role="main"]') ??
-        element,
+        element.closest(articles) ?? element.closest('figure,main,[role="main"]') ?? element,
       discover(root) {
 
         const groups = new Map<string, Found>();
+
+        // Reuse headings and links within this scan. A later scan can see edits to the page.
+        const metadata = new Map<Element | null, ReturnType<typeof groupFor>>();
 
         const seen = new Set<string>();
 
         const images = regions(root, 'img') as HTMLImageElement[];
 
         for (const image of images) {
-          const { group, title, permalink, id: groupId } = groupFor(image);
+          const container = image.closest(containers);
+
+          let info = metadata.get(container);
+
+          if (!info) {
+            info = groupFor(container);
+            metadata.set(container, info);
+          }
+
+          const { group, title, permalink, id: groupId } = info;
 
           const photo = handle
             ? undefined

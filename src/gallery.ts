@@ -1,5 +1,5 @@
 import {
-  imageUrl,
+  parseImageUrl,
   urlFormat,
   type Group,
   type Item,
@@ -23,35 +23,44 @@ export class Gallery {
     const changed = new Set<Group>();
 
     for (const { images, ...meta } of posts) {
-      const valid = images.filter(
-        (image) =>
-          image.id &&
-          imageUrl(image.thumbnail) &&
-          Number.isFinite(image.position) &&
-          image.position >= 0,
-      );
-
-      if (!meta.id || !valid.length) {
+      if (!meta.id) {
         continue;
       }
 
-      let group = this.groups.get(meta.id);
+      let group: Group | undefined;
 
-      if (!group) {
-        group = { ...meta, images: [] };
-        this.groups.set(meta.id, group);
-      } else {
-        Object.assign(group, meta);
-      }
+      for (const media of images) {
+        if (!media.id || !Number.isFinite(media.position) || media.position < 0) {
+          continue;
+        }
 
-      for (const media of valid) {
+        const thumbnail = parseImageUrl(media.thumbnail);
+
+        if (!thumbnail) {
+          continue;
+        }
+
+        // An empty or invalid scan must not replace a valid post's metadata.
+        if (!group) {
+          group = this.groups.get(meta.id);
+
+          if (group) {
+            Object.assign(group, meta);
+          } else {
+            group = { ...meta, images: [] };
+            this.groups.set(meta.id, group);
+          }
+
+          changed.add(group);
+        }
+
         const key = JSON.stringify([meta.id, media.id]);
 
         const item = this.items.get(key);
 
         // The panel receives the thumbnail, but the original may have a different format.
         const isGif =
-          urlFormat(media.thumbnail) === 'gif' ||
+          urlFormat(thumbnail) === 'gif' ||
           media.candidates?.some((url) => url !== media.thumbnail && urlFormat(url) === 'gif');
 
         if (item) {
@@ -63,8 +72,6 @@ export class Gallery {
           group.images.push(next);
         }
       }
-
-      changed.add(group);
     }
 
     for (const group of changed) {
@@ -72,9 +79,15 @@ export class Gallery {
     }
 
     // Fill the mounted slots in DOM order. Offscreen posts retain their places.
-    const visible = [...new Set(mountedOrder)].filter((id) => this.groups.has(id));
+    const mounted = new Set(mountedOrder);
 
-    const mounted = new Set(visible);
+    const visible = [...mounted].filter((id) => this.groups.has(id));
+
+    if (!this.order.length || visible.length === this.groups.size) {
+      this.order = visible;
+
+      return [...changed];
+    }
 
     const existing = new Set(this.order);
 
@@ -164,11 +177,16 @@ export class Gallery {
 
   selection() {
 
-    return this.order.flatMap((id) =>
-      this.groups
-        .get(id)!
-        .images.filter((i) => i.selected)
-        .map((i) => i.key),
-    );
+    const keys: string[] = [];
+
+    for (const id of this.order) {
+      for (const item of this.groups.get(id)!.images) {
+        if (item.selected) {
+          keys.push(item.key);
+        }
+      }
+    }
+
+    return keys;
   }
 }

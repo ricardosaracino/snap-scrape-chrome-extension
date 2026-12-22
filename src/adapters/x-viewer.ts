@@ -1,5 +1,5 @@
-import { feedOffset, type FeedPosition, type Item } from '../model';
-import { absolute, type Adapter } from './common';
+import { feedOffset, parseWebUrl, type FeedPosition, type Item } from '../model';
+import { type Adapter } from './common';
 import { xHosts } from './x-grid';
 
 export const dialogs = '[role="dialog"],[data-testid="swipe-to-dismiss"]';
@@ -8,13 +8,11 @@ const photo = /^\/([^/]+)\/status\/(\d+)\/photo\/(\d+)\/?$/;
 
 export function photoInfo(href: string | null) {
 
-  const full = absolute(href);
+  const url = parseWebUrl(href, document.baseURI);
 
-  if (!full) {
+  if (!url) {
     return;
   }
-
-  const url = new URL(full);
 
   const match = xHosts.includes(url.hostname) && url.pathname.match(photo);
 
@@ -100,6 +98,11 @@ function slideControl(forward: boolean) {
   return document.querySelector<HTMLElement>(
     `[role="dialog"] :is([data-testid="${id}"],button[aria-label="${label}"]):not(:disabled,[aria-disabled="true"],article *)`,
   );
+}
+
+function waitForViewer() {
+
+  return new Promise<void>((resolve) => window.setTimeout(resolve, 75));
 }
 
 export function xViewer(
@@ -326,7 +329,7 @@ export function xViewer(
 
     // X can leave the old overlay mounted briefly after the URL changes.
     for (let attempt = 0; attempt < 12 && document.querySelector(dialogs); attempt++) {
-      await new Promise((resolve) => window.setTimeout(resolve, 75));
+      await waitForViewer();
     }
 
     if (window.navigation.currentEntry?.key !== feed.key || document.querySelector(dialogs)) {
@@ -505,7 +508,7 @@ export function xViewer(
 
           // Give X time to render a recycled post, then verify the live link again.
           for (let retry = 0; !link && positions.has(item.post) && retry < 12; retry++) {
-            await new Promise((resolve) => window.setTimeout(resolve, 75));
+            await waitForViewer();
 
             if (
               signal.aborted ||
@@ -565,7 +568,7 @@ export function xViewer(
             return;
           }
 
-          await new Promise((resolve) => window.setTimeout(resolve, 75));
+          await waitForViewer();
         }
 
         return entered

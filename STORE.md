@@ -10,7 +10,7 @@ npm run screenshots:store
 npm run release
 ```
 
-The release command checks lint and formatting, runs unit tests, validates the listing images and ZIP contents, then tests a fresh extraction in Chromium. It prints the ZIP’s SHA-256 checksum. Nothing is uploaded. Use `npm run package` to rebuild the local files without the browser suite.
+The release command checks lint and formatting, runs unit tests, validates the listing images and ZIP contents, then tests a fresh extraction in Chromium. It prints the ZIP’s SHA-256 checksum. Nothing is uploaded. Use `npm run package` to rebuild the local files without the test suite. Both commands check the manifest, package and lockfile versions before writing the ZIP.
 
 | Dashboard field             | Value                                                                                                                             |
 |-----------------------------|-----------------------------------------------------------------------------------------------------------------------------------|

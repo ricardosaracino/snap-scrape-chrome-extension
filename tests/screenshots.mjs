@@ -16,7 +16,8 @@ import { center, connectPanel, extension, launchBrowser, mouse, tileCenter, unti
 const store = process.argv.includes('--store');
 const out = store ? 'assets/store' : 'assets/screenshots';
 const screenshots = new Map();
-const native = process.platform === 'win32' && !process.argv.includes('--headless');
+// Only store artwork needs a browser window. README images come from the panel target.
+const native = store && process.platform === 'win32' && !process.argv.includes('--headless');
 
 function powershell(script, ...args) {
   execFileSync('powershell.exe', [
@@ -25,12 +26,12 @@ function powershell(script, ...args) {
 }
 
 if (native && !process.argv.includes('--on-desktop')) {
-  powershell('tests/screenshot-desktop.ps1', process.execPath, ...(store ? ['-Store'] : []));
+  powershell('tests/screenshot-desktop.ps1', process.execPath);
   process.exit(0);
 }
 
 const width = store ? 1280 : 1440;
-const height = store ? 800 : 840;
+const height = store ? 800 : 705;
 const panelWidth = 730;
 const files = new Map([
   ['/albums', ['text/html; charset=utf-8', await readFile('tests/fixtures/gallery.html')]],
@@ -87,7 +88,9 @@ async function capture(context) {
 
   async function snapshot(name) {
     const path = resolve(out, name + '.png');
-    screenshots.set(name, path);
+    if (store) {
+      screenshots.set(name, path);
+    }
     await until(() => panel.inspect('!document.getAnimations().length'), 'panel animations');
     if (native) {
       const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
@@ -97,8 +100,14 @@ async function capture(context) {
     }
 
     // Headless Chromium exposes the tab and native panel as separate surfaces.
-    const tab = await page.screenshot();
     const { data } = await panel.send('Page.captureScreenshot');
+    if (!store) {
+      const png = Buffer.from(data, 'base64');
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [panelWidth, height], name);
+      await writeFile(path, png);
+      return;
+    }
+    const tab = await page.screenshot();
     const canvas = await context.newPage();
     await canvas.setViewportSize({ width, height });
     await canvas.setContent(`<body style="margin:0;display:flex">
@@ -119,7 +128,7 @@ async function capture(context) {
   await mouse(panel, 'mousePressed', start);
   await mouse(panel, 'mouseMoved', end);
   await until(async () => (await panel.summary()) === '8 selected · 0 saved · 0 failed', 'drag preview');
-  await snapshot(store ? '01-select' : 'default-drag');
+  await snapshot(store ? '01-select' : 'panel-drag');
   assert.equal(await panel.summary(), '8 selected · 0 saved · 0 failed');
   await panel.escape();
   await mouse(panel, 'mouseReleased', end);
@@ -142,46 +151,42 @@ async function capture(context) {
   assert.ok(await panel.inspect(`document.querySelector('.post input:checked') &&
     !!document.querySelector('.post input:indeterminate')`));
 
-  if (!store) {
-    async function panelScreenshot(name) {
-      await until(() => panel.inspect('!document.getAnimations().length'), 'panel animations');
-      const { data } = await panel.send('Page.captureScreenshot');
-      await writeFile(out + '/' + name + '.png', Buffer.from(data, 'base64'));
-    }
-
-    await panelScreenshot('batch-mode');
-    await click('#options');
+  if (store) {
+    await page.click('#albums');
+  }
+  assert.ok(await panel.inspect(`[...document.querySelectorAll('.tile')].at(-1).getBoundingClientRect().bottom <=
+    document.querySelector('#download').getBoundingClientRect().top`), 'Download button clears the last row');
+  await snapshot(store ? '02-review' : 'panel-batch');
+  if (store) {
+    await page.click('#alpine .caption');
+    await page.click('#alpine img:nth-child(2)');
+  }
+  await click('#options');
+  if (store) {
+    await panel.click('#sequential');
+    await panel.click('#handle-folder');
+    assert.ok(await panel.inspect(`document.querySelector('#options-menu:popover-open') &&
+      document.querySelector('#sequential').checked && document.querySelector('#handle-folder').checked`));
+  } else {
     assert.ok(await panel.inspect(`document.querySelector('#options-menu:popover-open') &&
       document.querySelector('#ignore-gifs:checked') &&
       document.querySelector('#advanced-mode:checked') &&
       !document.querySelector('#options-menu input:checked:not(#advanced-mode, #ignore-gifs)')`));
-    await panelScreenshot('settings');
-    return;
   }
-
-  await page.click('#albums');
-  assert.ok(await panel.inspect(`[...document.querySelectorAll('.tile')].at(-1).getBoundingClientRect().bottom <=
-    document.querySelector('#download').getBoundingClientRect().top`), 'Download button clears the last row');
-  await snapshot('02-review');
-  await page.click('#alpine .caption');
-  await page.click('#alpine img:nth-child(2)');
-  await click('#options');
-  await panel.click('#sequential');
-  await panel.click('#handle-folder');
-  assert.ok(await panel.inspect(`document.querySelector('#options-menu:popover-open') &&
-    document.querySelector('#sequential').checked && document.querySelector('#handle-folder').checked`));
-  await snapshot('03-settings');
+  await snapshot(store ? '03-settings' : 'panel-settings');
 
   await panel.click('#close-options');
-  await page.click('#albums');
-  await page.click('#coast .caption');
+  if (store) {
+    await page.click('#albums');
+    await page.click('#coast .caption');
+  }
   await click('#download');
   await until(() => panel.inspect(`document.querySelectorAll('.saved').length === 7 &&
     !document.querySelector('dialog[open]')`), 'seven completed downloads', 20000);
   await panel.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
   assert.equal(await panel.summary(), '0 selected · 7 saved · 0 failed');
-  assert.equal((await readdir(join(downloads, 'Ridgeline'))).length, 7);
-  await snapshot('04-saved');
+  assert.equal((await readdir(store ? join(downloads, 'Ridgeline') : downloads)).length, 7);
+  await snapshot(store ? '04-saved' : 'panel-saved');
 }
 
 // Render the artwork at 1:1, independent of the desktop window's display scale.

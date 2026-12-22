@@ -2,19 +2,40 @@
 
 ## Unreleased
 
+### Improved
+
+- Reuse headings and links for images in the same container during a page scan. Refresh still picks up changes to the page.
+- Reduce repeated URL parsing, gallery scans and selection checks when loading photos, dragging across a post or starting downloads.
+- Stop scanning X Media grid links once every requested post has been matched.
+
+### Fixed
+
+- Keep the gallery scan running when a photo has a malformed link to an original.
+- Explain that a duplicate in a multi-image selection may still be downloading in another tab.
+- Clear each active download badge once when Chrome cancels a transfer while the worker is recovering a queue.
+
+### Technical Changes
+
+- Share URL validation, duplicate checks and download lookup logic between scanning, filename handling and queue updates.
+- Limit image resolution diagnostics to a candidate count and preview-only flag. The worker still receives the chosen URL for the download.
+- Check both lockfile version fields against the package and manifest before packaging.
+- Simplify the Windows screenshot helper now that only store screenshots need a browser window.
+- Remove the unused SVG album generator and test that refreshed headings and reordered posts preserve image selections.
+
 ## [0.2.1] - Draft
 
 ### Improved
 
 - The README now links directly to Snap Scrape on the Chrome Web Store above the instructions for installing from source.
 - The toolbar, selections, download indicators, settings and privacy links now use fuchsia-400. Lighter hover colors and darker Scroll sync backgrounds come from the same palette.
-- Updated the extension icons, favicons, screenshots, store artwork and social previews to match the fuchsia-400 accent (`#ED6AFF`).
+- Updated the extension icons, favicons, store artwork and social previews to match the fuchsia-400 accent (`#ED6AFF`).
+- The README now shows four clickable screenshots of drag selection, Batch Mode, saved photos and Settings. Each image shows just the extension, without Chrome’s title bar or pin button.
 
 ### Technical Changes
 
 - ESLint now flags blank lines between consecutive JavaScript and TypeScript imports, including CommonJS declarations and imports in tests.
 - Updated the project instructions to keep automated changes within this repository.
-- The store screenshot script now copies the extension’s 128 px icon so refreshing screenshots preserves the supplied artwork.
+- The screenshot script captures all four README images directly from the extension at 730 × 705 px and checks their dimensions. Store captures still include the source tab and preserve the supplied 128 px icon.
 - Fixed formatting issues in source files, configuration and documentation that blocked the automated release checks.
 
 ## [0.2.0] - 2026-12-20

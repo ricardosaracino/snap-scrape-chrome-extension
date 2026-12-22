@@ -174,7 +174,7 @@ describe('Patreon galleries', () => {
     const requests = imageRequests();
     const results = await Promise.all(items(posts).map((item) => adapter.resolve(item, signal)));
     expect(results).toMatchObject(
-      Array(4).fill({ kind: 'noHighRes', diagnostics: { previewOnly: false, candidates: [] } }),
+      Array(4).fill({ kind: 'noHighRes', diagnostics: { previewOnly: false, candidateCount: 0 } }),
     );
     expect(requests).not.toHaveBeenCalled();
 
@@ -212,7 +212,7 @@ describe('Patreon galleries', () => {
     expect(await adapter.resolve(one, signal)).toMatchObject({
       kind: 'ready',
       url: first + '?token-hash=fresh&token-time=456',
-      diagnostics: { previewOnly: false, thumbnail: first, candidates: [first] },
+      diagnostics: { previewOnly: false, candidateCount: 1 },
     });
     expect(await adapter.resolve(two, signal)).toMatchObject({ kind: 'ready', url: original });
     document.images[0].dataset.previewOnly = 'true';
@@ -224,7 +224,7 @@ describe('Patreon galleries', () => {
     expect(await adapter.resolve(two, signal)).toMatchObject({
       kind: 'noHighRes',
     });
-    expect(requests).toHaveBeenCalledTimes(2);
+    expect(requests.mock.calls.flat()).toEqual([first + '?token-hash=fresh&token-time=456', original]);
   });
 
   it('matches signed originals in the embedded post and live gallery to each visible slide', async () => {
@@ -273,7 +273,7 @@ describe('Patreon galleries', () => {
       for (const [item, url] of [[a, signed], [b, second], [c, third]] as const) {
         const result = await adapter.resolve(item, signal);
         expect(result).toMatchObject({ kind: 'ready', url });
-        expect(JSON.stringify(result.diagnostics)).not.toContain('token-');
+        expect(result.diagnostics).toEqual({ previewOnly: false, candidateCount: 1 });
       }
       expect((await adapter.resolve(d, signal)).kind).toBe('noHighRes');
       expect((await adapter.resolve(e, signal)).kind).toBe('noHighRes');
@@ -347,7 +347,7 @@ describe('Patreon galleries', () => {
         url: 'https://www.patreon.com/original/' + i + '.jpg',
         width: 2160,
         height: 2688,
-        diagnostics: { previewOnly: false, thumbnail: item.thumbnail, candidates: item.candidates },
+        diagnostics: { previewOnly: false, candidateCount: 1 },
       });
     }
     expect(requests).toHaveBeenCalledTimes(4);
@@ -369,7 +369,7 @@ describe('Patreon galleries', () => {
     expect(await adapter.resolve(item, signal)).toMatchObject({
       kind: 'noHighRes',
       reason: 'Marked as preview-only',
-      diagnostics: { previewOnly: true, candidates: ['https://www.patreon.com/broken.jpg'] },
+      diagnostics: { previewOnly: true, candidateCount: 1 },
     });
     delete button.dataset.previewOnly;
     expect(await adapter.resolve(item, AbortSignal.abort())).toEqual({ kind: 'cancelled' });
@@ -377,13 +377,9 @@ describe('Patreon galleries', () => {
     expect(await adapter.resolve(item, signal)).toEqual({
       kind: 'error',
       reason: 'Image request rejected',
-      diagnostics: {
-        previewOnly: false,
-        thumbnail: item.thumbnail,
-        candidates: ['https://www.patreon.com/broken.jpg'],
-      },
+      diagnostics: { previewOnly: false, candidateCount: 1 },
     });
-    expect(requests).toHaveBeenCalledTimes(1);
+    expect(requests).toHaveBeenCalledExactlyOnceWith('https://www.patreon.com/broken.jpg');
     expect(click).not.toHaveBeenCalled();
     expect(dialog.isConnected).toBe(true);
   });
@@ -428,7 +424,7 @@ describe('Patreon galleries', () => {
     expect(await adapter.resolve(item, signal)).toEqual({
       kind: 'noHighRes',
       reason: expect.stringContaining('Only a resized preview'),
-      diagnostics: { previewOnly: false, thumbnail: preview.split('?')[0], candidates: [] },
+      diagnostics: { previewOnly: false, candidateCount: 0 },
     });
     expect(requests).toHaveBeenCalledExactlyOnceWith(full);
   });
@@ -775,11 +771,7 @@ describe('X and Twitter', () => {
     const requests = imageRequests();
     expect(await adapter.resolve(signed, signal)).toEqual({
       kind: 'noHighRes',
-      diagnostics: {
-        previewOnly: false,
-        thumbnail: 'https://pbs.twimg.com/media/9-2',
-        candidates: [],
-      },
+      diagnostics: { previewOnly: false, candidateCount: 0 },
     });
     expect(click).not.toHaveBeenCalled();
     expect(requests).not.toHaveBeenCalled();
@@ -789,12 +781,9 @@ describe('X and Twitter', () => {
       url: 'https://pbs.twimg.com/media/9-1?format=jpg&name=orig',
       width: 2160,
       height: 2688,
-      diagnostics: {
-        previewOnly: false,
-        thumbnail: 'https://pbs.twimg.com/media/9-1',
-        candidates: ['https://pbs.twimg.com/media/9-1'],
-      },
+      diagnostics: { previewOnly: false, candidateCount: 1 },
     });
+    expect(requests).toHaveBeenCalledExactlyOnceWith('https://pbs.twimg.com/media/9-1?format=jpg&name=orig');
   });
 
   it('groups and filters photos without opening the viewer when the original fails', async () => {
@@ -816,11 +805,7 @@ describe('X and Twitter', () => {
     expect(await adapter.resolve(item, signal)).toEqual({
       kind: 'error',
       reason: 'Image request rejected',
-      diagnostics: {
-        previewOnly: false,
-        thumbnail: 'https://pbs.twimg.com/media/1-2',
-        candidates: ['https://pbs.twimg.com/media/1-2'],
-      },
+      diagnostics: { previewOnly: false, candidateCount: 1 },
     });
     expect(requests).toHaveBeenCalledExactlyOnceWith(
       'https://pbs.twimg.com/media/1-2?format=jpg&name=orig',
@@ -848,6 +833,30 @@ describe('X and Twitter', () => {
 });
 
 describe('generic pages', () => {
+  it('refreshes shared image headings and links on each scan', () => {
+    const base = 'https://example.test/';
+    fixture(
+      `<article id="album"><h2><a href="/spring">Spring</a></h2>
+        <img src="/a.jpg"><img src="/b.jpg">
+        <figure><img src="/c.jpg"><figcaption>Lake</figcaption></figure>
+      </article>
+      <figure id="coast"><img src="/d.jpg"><figcaption>Coast</figcaption></figure>`,
+      base,
+    );
+    const adapter = site(base);
+    const [album, coast] = adapter.discover(document);
+    expect(album).toMatchObject({ id: 'album', title: 'Spring', permalink: base + 'spring' });
+    expect(album.images).toHaveLength(3);
+    expect(coast).toMatchObject({ id: 'coast', title: 'Coast' });
+
+    const link = document.querySelector('a')!;
+    link.textContent = 'Summer';
+    link.href = '/summer';
+    const [updated] = adapter.discover(document);
+    expect(updated).toMatchObject({ id: 'album', title: 'Summer', permalink: base + 'summer' });
+    expect(updated.images).toEqual(album.images);
+  });
+
   it('collects the whole creator homepage and downloads signed images as shown', async () => {
     const home = 'https://www.patreon.com/cw/Creator';
     const cdn = 'https://c10.patreonusercontent.com/4/patreon-media/p/';
@@ -871,7 +880,7 @@ describe('generic pages', () => {
       expect(await adapter.resolve(image, signal)).toMatchObject({
         kind: 'ready',
         url: image.thumbnail,
-        diagnostics: { previewOnly: false, candidates: [image.thumbnail.split('?')[0]] },
+        diagnostics: { previewOnly: false, candidateCount: 1 },
       });
     }
     expect(requests.mock.calls.flat()).toEqual([avatar, cover, photo]);

@@ -92,7 +92,7 @@ const queues = new TabQueues(stores, {
 
       console.log(`${imageLabel(batch, entry)} ${result.kind}`, {
         previewOnly: result.diagnostics.previewOnly,
-        candidates: result.diagnostics.candidates.length,
+        candidates: result.diagnostics.candidateCount,
         ...details,
       });
     }

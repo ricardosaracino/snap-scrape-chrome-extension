@@ -1,6 +1,6 @@
-# Run the headed browser on a temporary desktop so it cannot take keyboard
+# Run the store capture on a temporary desktop so it cannot take keyboard
 # focus from another app. Never switch the user's desktop.
-param([string] $Node, [switch] $Store)
+param([string] $Node)
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System;
@@ -30,7 +30,7 @@ public static class ScreenshotDesktop {
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint timeout);
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr handle, out uint code);
 
-    public static int Run(string node, string cwd, bool store) {
+    public static int Run(string node, string cwd) {
         var startup = new StartupInfo {
             size = Marshal.SizeOf(typeof(StartupInfo)),
             desktop = "SnapScrape-" + Guid.NewGuid().ToString("N")
@@ -38,7 +38,7 @@ public static class ScreenshotDesktop {
         var desktop = CreateDesktop(startup.desktop, IntPtr.Zero, IntPtr.Zero, 0, 0x1ff, IntPtr.Zero);
         if (desktop == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
         try {
-            var args = "node tests/screenshots.mjs --on-desktop" + (store ? " --store" : "");
+            var args = "node tests/screenshots.mjs --on-desktop --store";
             ProcessInfo child;
             if (!CreateProcess(node, args, IntPtr.Zero, IntPtr.Zero, true, 0, IntPtr.Zero, cwd, ref startup, out child))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -57,4 +57,4 @@ public static class ScreenshotDesktop {
     }
 }
 '@
-exit [ScreenshotDesktop]::Run($Node, $PWD.Path, $Store.IsPresent)
+exit [ScreenshotDesktop]::Run($Node, $PWD.Path)

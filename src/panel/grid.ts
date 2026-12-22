@@ -130,6 +130,8 @@ export class Grid {
 
   private canvas = document.querySelector<HTMLElement>('#rows')!;
 
+  private previews = this.canvas.getElementsByTagName('img');
+
   private stickyPost = document.querySelector<HTMLElement>('#sticky-post')!;
 
   private stickyRow?: PostRow;
@@ -590,11 +592,19 @@ export class Grid {
 
   hasManualSelection() {
 
-    return (
-      this.counts.selected > this.lockedCount ||
-      (this.filtering &&
-        this.data.selection().some((key) => !this.locked(this.data.items.get(key)!)))
-    );
+    if (this.counts.selected > this.lockedCount) {
+      return true;
+    }
+
+    if (this.filtering) {
+      for (const item of this.data.items.values()) {
+        if (item.selected && !this.locked(item)) {
+          return true;
+        }
+      }
+    }
+
+    return false;
   }
 
   clearManualSelection() {
@@ -621,23 +631,22 @@ export class Grid {
     return item.result === 'downloading' || this.pending.has(item.key);
   }
 
-  private isSelected(item: Item) {
+  private isSelected(item: Item, locked = this.locked(item)) {
 
-    return this.locked(item) || (this.picks?.has(item.key) ?? item.selected);
+    return locked || (this.picks?.has(item.key) ?? item.selected);
   }
 
-  selection() {
+  downloadKeys(retry: boolean) {
 
-    return this.visible
-      .filter((item) => !this.locked(item) && this.isSelected(item))
-      .map((item) => item.key);
-  }
+    const keys: string[] = [];
 
-  failedKeys() {
+    for (const item of this.visible) {
+      if (!this.locked(item) && (retry ? item.result === 'failed' : this.isSelected(item))) {
+        keys.push(item.key);
+      }
+    }
 
-    return this.visible
-      .filter((item) => item.result === 'failed' && !this.locked(item))
-      .map((item) => item.key);
+    return keys;
   }
 
   private get filtering() {
@@ -805,7 +814,7 @@ export class Grid {
 
     const locked = this.locked(item);
 
-    const delta = Number(this.isSelected(item)) - Number(selectedBefore);
+    const delta = Number(this.isSelected(item, locked)) - Number(selectedBefore);
 
     this.lockedCount += Number(locked) - Number(wasLocked);
 
@@ -956,17 +965,19 @@ export class Grid {
     this.update();
   }
 
-  private pressed(item: Item, preview = this.preview) {
+  private pressed(item: Item, preview = this.preview, locked = this.locked(item)) {
 
-    if (!preview || this.locked(item)) {
-      return this.isSelected(item);
+    const selected = this.isSelected(item, locked);
+
+    if (!preview || locked) {
+      return selected;
     }
 
     if (preview.hits.has(item.key)) {
-      return preview.mode !== 'toggle' || !this.isSelected(item);
+      return preview.mode !== 'toggle' || !selected;
     }
 
-    return preview.mode !== 'replace' && this.isSelected(item);
+    return preview.mode !== 'replace' && selected;
   }
 
   private finishBox(commit: boolean) {
@@ -1070,8 +1081,10 @@ export class Grid {
     this.lockedCount = 0;
 
     for (const item of this.visible) {
-      this.lockedCount += Number(this.locked(item));
-      this.counts.selected += Number(this.isSelected(item));
+      const locked = this.locked(item);
+
+      this.lockedCount += Number(locked);
+      this.counts.selected += Number(this.isSelected(item, locked));
       this.countResult(item.result, 1);
     }
 
@@ -1356,10 +1369,17 @@ export class Grid {
 
   private updateLoading = () => {
 
-    const idle =
-      !this.downloading &&
-      !this.scanning &&
-      Array.from(this.canvas.querySelectorAll('img')).every((img) => img.complete);
+    let idle = !this.downloading && !this.scanning;
+
+    if (idle) {
+      for (const image of this.previews) {
+        if (!image.complete) {
+          idle = false;
+
+          break;
+        }
+      }
+    }
 
     if (this.loading.hidden !== idle) {
       this.loading.hidden = idle;
@@ -1515,11 +1535,13 @@ export class Grid {
 
         const tile = this.tiles.get(item.key)!;
 
-        if (tile.disabled !== this.locked(item)) {
-          status(tile, item, this.locked(item));
+        const locked = this.locked(item);
+
+        if (tile.disabled !== locked) {
+          status(tile, item, locked);
         }
 
-        const selected = String(this.pressed(item));
+        const selected = String(this.pressed(item, this.preview, locked));
 
         if (tile.ariaPressed !== selected) {
           tile.ariaPressed = selected;
@@ -1534,10 +1556,13 @@ export class Grid {
     input.disabled = !!this.picks;
 
     if (!input.disabled) {
-      const selected = group.images.reduce((sum, item) => sum + Number(this.pressed(item)), 0);
+      // A mixed post only needs one selected and one unselected image, even during a drag.
+      const first = this.pressed(group.images[0]);
 
-      input.checked = selected === group.images.length;
-      input.indeterminate = selected > 0 && !input.checked;
+      const mixed = group.images.some((item) => this.pressed(item) !== first);
+
+      input.checked = first && !mixed;
+      input.indeterminate = mixed;
     }
   }
 }

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { Gallery } from '../src/gallery';
 import { type Post } from '../src/model';
 
-export function post(id: string, count = 10): Post {
+function post(id: string, count = 10): Post {
   return {
     id,
     title: 'Post ' + id,
@@ -23,6 +23,23 @@ it('starts empty and Select all only includes images already discovered', () => 
   gallery.select({ type: 'select', selected: true });
   gallery.merge([post('A', 3), post('B', 2)]);
   expect(gallery.selection().map((key) => gallery.items.get(key)!.id)).toEqual(['A1', 'A2']);
+});
+
+it('ignores malformed links without losing the remaining images or replacing valid post metadata', () => {
+  const gallery = new Gallery();
+  const group = post('A', 3);
+  group.images[0].thumbnail = 'broken link';
+  group.images[1].candidates = ['bad URL', 'https://photos.test/full.gif'];
+  group.images[2].thumbnail = 'https://photos.test/photo.jpeg?format=unknown';
+  gallery.merge([group]);
+  const invalid = { ...group, title: 'Invalid', images: [group.images[0]] };
+  gallery.merge([invalid, { ...invalid, id: 'B' }]);
+  expect(gallery.order).toEqual(['A']);
+  expect(gallery.groups.get('A')?.title).toBe('Post A');
+  expect([...gallery.items.values()].map(({ id, isGif }) => [id, !!isGif])).toEqual([
+    ['A2', true],
+    ['A3', false],
+  ]);
 });
 
 it('identifies GIF thumbnails and originals and clears the flag when a source changes', () => {
@@ -212,6 +229,17 @@ it('inserts a newly discovered neighbor ahead of unmounted later posts', () => {
   gallery.merge([post('A'), post('C'), post('D')]);
   gallery.merge([post('B')], ['A', 'B']);
   expect(gallery.order).toEqual(['A', 'B', 'C', 'D']);
+});
+
+it('keeps selection in page order when a complete scan reorders posts', () => {
+  const gallery = new Gallery();
+  gallery.autoSelect = true;
+  gallery.merge([post('A', 2), post('B', 1)], ['A', 'missing', 'B', 'A']);
+  const [first, second, third] = gallery.selection();
+  gallery.select({ type: 'select', keys: [first], selected: false });
+  gallery.merge([post('B', 1)], ['missing', 'B', 'A', 'B']);
+  expect(gallery.order).toEqual(['B', 'A']);
+  expect(gallery.selection()).toEqual([third, second]);
 });
 
 it('merges 5,000 images twice and applies bulk selection to every row', () => {

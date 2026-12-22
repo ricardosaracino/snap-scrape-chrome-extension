@@ -6,7 +6,13 @@ Snap Scrape collects images from the current tab in Chrome’s side panel. Click
 
 [Install from source](#install-from-source) · [Gallery controls](#gallery-controls) · [Batch Mode](#batch-mode) · [Settings](#settings) · [Duplicates](#duplicate-downloads) · [Development](#development) · [Store release](#chrome-web-store-release) · [Privacy](#privacy) · [License](#license)
 
-![Chrome showing a photo gallery beside Snap Scrape. A drag box covers eight Alpine Light thumbnails and the bottom left shows 8 selected, 0 saved, 0 failed.](assets/screenshots/default-drag.png)
+<p align="center">
+  <a href="assets/screenshots/panel-drag.png"><img src="assets/screenshots/panel-drag.png" width="48%" alt="Drag selection around eight photos in the Snap Scrape side panel"></a>
+  <a href="assets/screenshots/panel-batch.png"><img src="assets/screenshots/panel-batch.png" width="48%" alt="Seven photos ready to download in Batch Mode"></a>
+  <br>
+  <a href="assets/screenshots/panel-saved.png"><img src="assets/screenshots/panel-saved.png" width="48%" alt="Seven photos marked as saved"></a>
+  <a href="assets/screenshots/panel-settings.png"><img src="assets/screenshots/panel-settings.png" width="48%" alt="Settings with Batch Mode and Ignore GIFs enabled"></a>
+</p>
 
 ## Install from source
 
@@ -25,7 +31,7 @@ Each tab gets its own gallery, selection and download queue. [Duplicate detectio
 
 ## Gallery controls
 
-**New tabs start with Batch Mode off.** Clicking an unselected thumbnail starts a download immediately. During a drag, the count at the bottom left previews the selection. Release the mouse to download the newly selected images or press **Escape** to cancel the drag.
+**New tabs start with Batch Mode off.** Click a thumbnail to download one image or [drag across several thumbnails](assets/screenshots/panel-drag.png) to select them together. The count at the bottom left updates as you drag. Release the mouse to download the newly selected images or press **Escape** to cancel the drag.
 
 A **Downloading…** badge and fuchsia outline mark each active download. Small thumbnails show just the spinner. Active images stay selected through clicks, drags, **Deselect All** and mode changes. You can still select other images.
 
@@ -77,9 +83,7 @@ Open **Settings** (⋮) at the top right and turn on **Batch Mode**. Downloads w
 
 Failed and unfinished images stay selected for the next batch, as do images skipped because of a filter or an unavailable original.
 
-In the example below, the dash beside **Alpine Light** means two of its ten photos are selected. The check beside **Pacific Tides** means all five are selected. Together they make a batch of seven.
-
-![Batch Mode with seven photos selected, the selection and zoom controls at the upper right, and Download at the lower right.](assets/screenshots/batch-mode.png)
+In the [Batch Mode screenshot](assets/screenshots/panel-batch.png), the dash beside **Alpine Light** means two of its ten photos are selected. The check beside **Pacific Tides** means all five are selected. Together they make a batch of seven.
 
 If you switch off Batch Mode with images selected, **Continue** clears the selection without downloading it. **Cancel** or **Escape** keeps Batch Mode and the selection.
 
@@ -99,12 +103,7 @@ Open **Settings** with the three vertical dots beside **Close panel**. Turn on *
 
 **Select new images** applies to the current feed. **Batch Mode** and **Sequential download** apply to the tab. The last four switches also set defaults for new panels in the current browser session. Changing them leaves other open tabs alone. Each new click or drag uses your current filters and folder setting, even while earlier downloads are running. After Chrome restarts, **Ignore small images** and **Ignore GIFs** are on. All other switches are off.
 
-<details>
-<summary>View Settings with Ignore small images turned off for the sample albums</summary>
-
-![The Settings menu open over the same seven-photo selection. Sequential download is off, so up to 12 images can download at once across all tabs.](assets/screenshots/settings.png)
-
-</details>
+In the [Settings screenshot](assets/screenshots/panel-settings.png), **Ignore small images** is off so the 320 px sample photos appear in the gallery.
 
 ## Downloads and recovery
 
@@ -112,7 +111,7 @@ By default, the queue runs from top to bottom with up to **12 simultaneous downl
 
 ### Duplicate downloads
 
-Before a batch or multi-image drag starts, Snap Scrape checks the whole selection for **Saved** badges and known download links from any Snap Scrape tab. If it finds a match, **Download again?** appears before the first file starts. Your answer applies only to the current click, drag or batch.
+Before a batch or multi-image drag starts, Snap Scrape checks the selection for **Saved** badges in the current gallery. It also compares known download links with active transfers and recent saves across all Snap Scrape tabs. If it finds a match, **Download again?** appears before the first file starts. Your answer applies only to the current click, drag or batch.
 
 - **Download again** saves another copy of each duplicate. Snap Scrape rechecks the source page before starting the transfer.
 - **Cancel** deselects the duplicate and keeps its existing badge. **Skip duplicates** deselects only the duplicates and lets new images download. **Escape** does the same as the skip or cancel button in this prompt.
@@ -124,7 +123,7 @@ Some sites reveal the original download link only when an image is ready to down
 
 Look at the top right of each thumbnail. Declining another copy leaves the previous badge in place.
 
-- **✓ Saved** means Chrome confirmed the download. The thumbnail has a light fuchsia tint. Find the file in Chrome’s downloads. [See all seven saved photos](assets/store/04-saved.png).
+- **✓ Saved** means Chrome confirmed the download. The thumbnail has a light fuchsia tint. Find the file in Chrome’s downloads. [See all seven saved photos](assets/screenshots/panel-saved.png).
 - An **orange triangle** marks a skipped image, such as a file below the size limit or a preview without an available original. Hover for the reason.
 - A **red cross** marks a failed download. Hover for details or click **Retry** at the bottom of the gallery to try just the failed images again.
 
@@ -148,7 +147,7 @@ On X and Twitter, each filename starts with the post author’s handle without t
 
 On X and Twitter, Chrome chooses a preview to match the thumbnail size and your display density. If a larger preview fails to load, Snap Scrape falls back to the page thumbnail. Resizing previews leaves download quality unchanged.
 
-Remote images must use HTTPS, even on HTTP pages. For local galleries, HTTP also works on `localhost` and `127.0.0.1`.
+Remote images must use HTTPS, even on HTTP pages. For local galleries, HTTP also works on `localhost` and `127.0.0.1`. Snap Scrape skips invalid thumbnail links and keeps scanning the rest of the page.
 
 On pages without dedicated support, Snap Scrape uses the generic image scanner. If a site loads a full image only in its viewer, open the image on the source page, then click **Refresh** in the gallery. Snap Scrape does not unlock restricted content. Use it only for images you have permission to save. Site layouts and account access can affect results.
 
@@ -160,7 +159,7 @@ Snap Scrape uses Chrome’s in-memory session storage for settings, active queue
 
 Restarting Chrome or disabling, reloading or updating the extension clears its session storage. Downloaded files and Chrome’s own download history and cache can remain.
 
-The extension version appears at the bottom of **Settings**. For diagnostics, open `chrome://extensions`, click **service worker** on the Snap Scrape card and check **Console** for `[Snap Scrape]` messages. They include candidate counts, dimensions and reasons for skips or failures. Snap Scrape omits image URLs and download IDs from these messages.
+The extension version appears at the bottom of **Settings**. For diagnostics, open `chrome://extensions`, click **service worker** on the Snap Scrape card and check **Console** for `[Snap Scrape]` messages. They show how many links were available for each image, whether it was preview-only, its resolved dimensions or the reason it was skipped or failed. The messages omit image URLs and download IDs.
 
 ## Development
 
@@ -186,18 +185,20 @@ The Chromium test exercises the native side panel, drag selection, a 5,000-image
 
 ### Regenerate screenshots
 
-Run both commands after changing the visible UI. Each builds the extension and opens a [local gallery](tests/fixtures/gallery.html) of [15 photos](tests/fixtures/photos/README.md). The capture script zooms out one step to 128 px to fit five columns and turns off **Ignore small images** in its temporary profile to include the 320 px photos. The photos and screenshots stay out of `dist/`.
+Run both commands after changing the visible UI. Each builds the extension and opens a [local gallery](tests/fixtures/gallery.html) of [15 photos](tests/fixtures/photos/README.md). The capture script zooms out one step to 128 px to fit five columns and turns off **Ignore small images** in its temporary profile to include the 320 px photos. It saves seven photos, verifies the count and removes the temporary files. The photos and screenshots stay out of `dist/`.
 
-| Command                     | Output                                                                                                                                                                                                       |
-|-----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `npm run screenshots`       | [Drag preview](assets/screenshots/default-drag.png), [Batch Mode](assets/screenshots/batch-mode.png) and [Settings](assets/screenshots/settings.png) for this guide.                                         |
-| `npm run screenshots:store` | [Four 1280 × 800 listing screenshots](STORE.md#listing-screenshots), two promotional graphics and the padded 128 px icon. The script saves seven photos, verifies the count and removes the temporary files. |
+| Command                     | Output                                                                                                             |
+|-----------------------------|--------------------------------------------------------------------------------------------------------------------|
+| `npm run screenshots`       | Four [side panel screenshots](assets/screenshots) for this guide.                                                  |
+| `npm run screenshots:store` | [Four 1280 × 800 listing screenshots](STORE.md#listing-screenshots), two promotional graphics and the 128 px icon. |
 
-On Windows, the capture script runs Chromium on a temporary desktop and includes the browser toolbar in wide shots. On other systems, or with `-- --headless` appended to either command, it places the tab and panel side by side without the toolbar. Batch Mode and Settings close-ups always come directly from the panel.
+The README screenshots capture the extension directly at 730 × 705 px, without Chrome’s title bar, pin button or window frame. Store screenshots include the source tab. On Windows, the store command uses a temporary desktop to include the browser toolbar. Append `-- --headless` to omit the toolbar as on other systems.
 
 ## Chrome Web Store release
 
-Regenerate the [screenshots](#regenerate-screenshots) after a UI or version change. Then run `npm run release` to lint, check formatting, run unit tests, validate the store images and test a fresh extraction of the ZIP in Chromium. The command writes `release/snap-scrape-chrome-extension-<version>.zip` and a standalone `release/privacy.html`. Use `npm run package` for a quick local build without the test suite.
+Regenerate the [screenshots](#regenerate-screenshots) after a UI or version change. Run `npm run release` to lint, check formatting, run unit tests, validate the store images and test a fresh extraction of the ZIP in Chromium. Use `npm run package` for a local build without the test suite.
+
+Both commands check that `src/manifest.json`, `package.json` and `package-lock.json` have the same version. They write `release/snap-scrape-chrome-extension-<version>.zip` and a standalone `release/privacy.html`.
 
 The [store submission guide](STORE.md) includes the description, artwork, permission justifications, data disclosures and reviewer instructions. Packaging is local. No script publishes the extension or the policy.
 

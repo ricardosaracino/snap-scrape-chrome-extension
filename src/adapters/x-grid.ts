@@ -107,6 +107,10 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
     if (urls) {
       results.push({ id, urls });
       wanted.delete(id);
+
+      if (!wanted.size) {
+        break;
+      }
     }
   }
 

@@ -1,6 +1,6 @@
 import {
-  imageUrl,
-  logPath,
+  parseImageUrl,
+  parseWebUrl,
   urlFormat,
   webUrl,
   type FeedPosition,
@@ -11,7 +11,7 @@ import {
   type Source,
 } from '../model';
 
-export type Context = Omit<Source, 'session' | 'revision'>;
+type Context = Omit<Source, 'session' | 'revision'>;
 
 export type Found = Post & { anchor: Element };
 
@@ -76,31 +76,49 @@ export function absolute(value?: string | null) {
   return webUrl(value, document.baseURI);
 }
 
+const identityFields = ['id', 'image', 'media', 'file', 'photo', 'url'];
+
 export function pathKey(value: string) {
 
   const url = new URL(value);
 
-  const identity = ['id', 'image', 'media', 'file', 'photo', 'url']
-    .map((name) => url.searchParams.get(name))
-    .find(Boolean);
+  const path = url.host + url.pathname;
 
-  return url.host + url.pathname + (identity ? '?' + identity.split('?')[0] : '');
+  if (url.search) {
+    for (const field of identityFields) {
+      const identity = url.searchParams.get(field);
+
+      if (identity) {
+        return path + '?' + identity.split('?', 1)[0];
+      }
+    }
+  }
+
+  return path;
 }
 
-export function srcset(value: string | null) {
+function srcset(elements: Element[]) {
 
   // Commas inside image URLs are legal, including in CDN transformations.
   const sources: { url: string; size: number }[] = [];
 
-  const entries = (value ?? '')
-    .trim()
-    .matchAll(/(?:^|,\s*)(\S+?)(?:\s+([\d.]+)([wx])\s*(?=,|$)|(?=,\s|$))/g);
+  for (const element of elements) {
+    const value = element.getAttribute('srcset') || element.getAttribute('data-srcset');
 
-  for (const [, path, amount, unit] of entries) {
-    const url = absolute(path);
+    if (!value) {
+      continue;
+    }
 
-    if (url) {
-      sources.push({ url, size: Number(amount || 1) * (unit === 'x' ? 1000 : 1) });
+    const entries = value
+      .trim()
+      .matchAll(/(?:^|,\s*)(\S+?)(?:\s+([\d.]+)([wx])\s*(?=,|$)|(?=,\s|$))/g);
+
+    for (const [, path, amount, unit] of entries) {
+      const url = absolute(path);
+
+      if (url) {
+        sources.push({ url, size: Number(amount || 1) * (unit === 'x' ? 1000 : 1) });
+      }
     }
   }
 
@@ -111,15 +129,12 @@ export function responsiveSources(image: HTMLImageElement) {
 
   const picture = image.closest('picture');
 
-  return [...(picture?.querySelectorAll('source') ?? []), image]
-    .filter(
+  return srcset(
+    [...(picture?.querySelectorAll('source') ?? []), image].filter(
       (element) =>
         !element.hasAttribute('media') || window.matchMedia(element.getAttribute('media')!).matches,
-    )
-    .flatMap((element) =>
-      srcset(element.getAttribute('srcset') || element.getAttribute('data-srcset')),
-    )
-    .sort((a, b) => b.size - a.size);
+    ),
+  );
 }
 
 export function imageSize(image: HTMLImageElement | undefined, url: string) {
@@ -141,7 +156,7 @@ export function preview(image: HTMLImageElement) {
     absolute(image.currentSrc) ??
     absolute(image.getAttribute('src')) ??
     absolute(image.dataset.original) ??
-    srcset(image.getAttribute('srcset') || image.dataset.srcset || null).at(-1)?.url
+    srcset([image]).at(-1)?.url
   );
 }
 
@@ -163,12 +178,12 @@ export function fullLink(element: Element) {
 
   const link = element.closest<HTMLAnchorElement>('a[href]');
 
-  const href = absolute(link?.getAttribute('href'));
+  const url = parseWebUrl(link?.getAttribute('href'), document.baseURI);
 
-  return href &&
-  !new URL(href).pathname.split('/').pop()?.includes(':') &&
-  (urlFormat(href) || link?.type.startsWith('image/') || link?.hasAttribute('download'))
-    ? href
+  return url &&
+  !url.pathname.split('/').pop()?.includes(':') &&
+  (urlFormat(url) || link?.type.startsWith('image/') || link?.hasAttribute('download'))
+    ? url.href
     : undefined;
 }
 
@@ -184,7 +199,7 @@ export function loadImage(url: string, signal: AbortSignal): Promise<Resolution>
     return Promise.resolve({ kind: 'cancelled' });
   }
 
-  if (!imageUrl(url)) {
+  if (!parseImageUrl(url)) {
     return Promise.resolve(failure('Invalid image link'));
   }
 
@@ -246,11 +261,8 @@ export async function direct(
 
   const candidates = item.candidates ?? [];
 
-  const diagnostics = {
-    previewOnly: !!item.previewOnly,
-    thumbnail: logPath(item.thumbnail),
-    candidates: candidates.map(logPath),
-  };
+  // The worker needs the chosen URL for a download, but no URLs for logging.
+  const diagnostics = { previewOnly: !!item.previewOnly, candidateCount: candidates.length };
 
   if (item.previewOnly) {
     return { kind: 'noHighRes', reason: 'Marked as preview-only', diagnostics };

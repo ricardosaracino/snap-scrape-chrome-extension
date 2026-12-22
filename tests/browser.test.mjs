@@ -118,7 +118,11 @@ async function duplicatePrompt(panel, multiple) {
     'duplicate download confirmation');
   assert.equal(await panel.inspect('document.activeElement.id'), 'skip-duplicates');
   assert.equal(await panel.inspect('document.activeElement.textContent'), multiple ? 'Skip duplicates' : 'Cancel');
-  assert.ok(await panel.inspect('!document.querySelector("#duplicate-message").textContent.includes("http")'));
+  const message = await panel.inspect('document.querySelector("#duplicate-message").textContent');
+  assert.ok(!message.includes('http'));
+  if (multiple) {
+    assert.match(message, /saved or downloading/);
+  }
 }
 
 async function downloadAgain(panel, multiple = false) {
@@ -1781,7 +1785,7 @@ test(
     assert.equal(resolved.url, full);
     assert.equal(resolved.width, 2160);
     assert.equal(resolved.height, 2688);
-    assert.ok(!JSON.stringify(resolved.diagnostics).includes('token-'));
+    assert.deepEqual(resolved.diagnostics, { previewOnly: false, candidateCount: 1 });
     await panel.click('.tile');
     await panel.count(1, 2);
     await panel.click('#download');

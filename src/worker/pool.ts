@@ -20,11 +20,16 @@ export class DownloadPool {
 
     // During recovery Chrome can confirm one file while another lookup is still
     // pending. Its fingerprint must stay visible until the queue saves the result.
-    return [...this.active].find(
-      (entry) =>
+    for (const entry of this.active) {
+      if (
         entry.fingerprint === hash &&
-        (entry.state === 'starting' || entry.state === 'transferring' || entry.state === 'saved'),
-    );
+        (entry.state === 'starting' || entry.state === 'transferring' || entry.state === 'saved')
+      ) {
+        return entry;
+      }
+    }
+
+    return;
   }
 
   // Reserve even unconfirmed starts across all tabs before any queue resumes.

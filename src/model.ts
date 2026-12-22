@@ -74,14 +74,8 @@ export type Resolution = (
   | { kind: 'ready'; url: string; width: number; height: number; author?: string }
   | { kind: 'noHighRes' | 'cancelled' | 'unavailable' | 'error'; reason?: string }
   ) & {
-  diagnostics?: { previewOnly: boolean; thumbnail: string; candidates: string[] };
+  diagnostics?: { previewOnly: boolean; candidateCount: number };
 };
-
-export function logPath(url: string) {
-
-  // Signed image URLs can carry access tokens in the query string.
-  return url.split(/[?#]/, 1)[0];
-}
 
 export interface Progress {
   id: string;
@@ -216,35 +210,38 @@ export function panelTabId(url?: string) {
     : undefined;
 }
 
-export function webUrl(value: unknown, base?: string): string | undefined {
+export function parseWebUrl(value: unknown, base?: string) {
 
   if (typeof value !== 'string' || !value || value.startsWith('#')) {
     return;
   }
 
-  try {
+  const url = URL.parse(value, base);
 
-    const url = new URL(value, base);
-
-    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) {
-      return url.href;
-    }
-
-  } catch {
-
+  if (
+    !url ||
+    url.username ||
+    url.password ||
+    (url.protocol !== 'https:' && url.protocol !== 'http:')
+  ) {
     return;
   }
 
-  return;
+  return url;
+}
+
+export function webUrl(value: unknown, base?: string) {
+
+  return parseWebUrl(value, base)?.href;
 }
 
 // Image URLs may include signed access tokens. Never request them over
 // plaintext HTTP outside the local machine, even on an HTTP source page.
-export function imageUrl(value: unknown) {
+export function parseImageUrl(value: unknown) {
 
-  const url = webUrl(value);
+  const url = parseWebUrl(value);
 
-  if (url?.startsWith('http:') && !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+  if (url?.protocol === 'http:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
     return;
   }
 
@@ -269,12 +266,19 @@ export function imageFormat(value: string): string | undefined {
   return /^(jpg|png|webp|gif|avif|bmp|tiff?|jxl|heic|heif|apng|svg)$/.test(ext) ? ext : undefined;
 }
 
-export function urlFormat(value: string): string | undefined {
+export function urlFormat(value: URL | string): string | undefined {
 
-  const url = new URL(value);
+  const url = typeof value === 'string' ? URL.parse(value) : value;
+
+  if (!url) {
+    return;
+  }
+
+  const format = url.search && url.searchParams.get('format');
+
+  const path = url.pathname;
 
   return (
-    imageFormat(url.searchParams.get('format') ?? '') ??
-    imageFormat(url.pathname.split('.').pop() ?? '')
+    (format ? imageFormat(format) : undefined) ?? imageFormat(path.slice(path.lastIndexOf('.') + 1))
   );
 }

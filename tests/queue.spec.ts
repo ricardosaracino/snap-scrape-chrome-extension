@@ -1509,6 +1509,7 @@ it.each([false, true])('stops after a Chrome cancellation (restart %s)', async (
     expect((await h.store.load())!.entries.filter((entry) => entry.state === 'transferring')).toHaveLength(12),
   );
   h.files.set(2, { id: 2, state: 'interrupted', error: 'USER_CANCELED' });
+  const report = vi.spyOn(h.effects, 'report');
   if (restart) {
     await new Queue(h.store, h.effects).restore();
   } else {
@@ -1517,6 +1518,8 @@ it.each([false, true])('stops after a Chrome cancellation (restart %s)', async (
   await new Queue(h.store, h.effects).restore();
   expect(h.starts).toHaveLength(12);
   expect([...h.files.values()].every((file) => file.state === 'interrupted')).toBe(true);
+  const cleared = report.mock.calls.filter(([, , result]) => result === undefined);
+  expect(cleared.map(([, entry]) => entry.key).sort()).toEqual(keysFor(12).sort());
   expect(h.counts.at(-1)).toMatchObject({ active: 0, cancelling: true, done: true });
 });
 
