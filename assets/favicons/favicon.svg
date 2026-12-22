@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-labelledby="title">
   <title id="title">Snap Scrape</title>
-  <g fill="#E879F9">
+  <g fill="#ED6AFF">
     <path id="back-card" d="M3 1Q3 0 4 0H12Q13 0 13 1Z"/>
     <path id="middle-card" d="M2 3Q2 2 3 2H13Q14 2 14 3Z"/>
     <path id="front-card" fill-rule="evenodd"

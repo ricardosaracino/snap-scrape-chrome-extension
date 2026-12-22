@@ -14,7 +14,7 @@ The release command checks lint and formatting, runs unit tests, validates the l
 
 | Dashboard field             | Value                                                                                                                             |
 |-----------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
-| Package                     | `release/snap-scrape-chrome-extension-0.2.0.zip`                                                                                  |
+| Package                     | `release/snap-scrape-chrome-extension-0.2.1.zip`                                                                                  |
 | Name                        | Snap Scrape                                                                                                                       |
 | Language                    | English                                                                                                                           |
 | Suggested category          | [Productivity → Tools](https://chromewebstore.google.com/category/extensions/productivity/tools)                                  |

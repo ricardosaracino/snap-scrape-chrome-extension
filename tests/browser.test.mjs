@@ -10,6 +10,8 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { center, connectPanel, launchBrowser, mouse, tileCenter, until } from './panel.mjs';
 
+const fuchsia400 = 'oklch(0.74 0.238 322.16)';
+
 function filenameTime(name) {
   const match = name.match(/ (\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d{3})\./);
   assert.ok(match, name);
@@ -592,7 +594,8 @@ async function checkDownloadingBadge(panel, compact = false) {
     return tile.disabled && tile.ariaPressed === 'true' && tile.ariaBusy === 'true' &&
       tile.ariaDescription === 'Downloading…' && badge.ariaLabel === 'Downloading…' &&
       getComputedStyle(tile).opacity === '1' &&
-      getComputedStyle(tile, '::after').borderColor === 'rgb(232, 121, 249)' &&
+      getComputedStyle(tile, '::after').borderColor === '${fuchsia400}' &&
+      getComputedStyle(spinner).color === '${fuchsia400}' &&
       spinner.querySelector('use').getAttribute('href') === '#downloading' &&
       getComputedStyle(spinner).animationName === (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'spin') &&
       badge.querySelector('span').checkVisibility() === ${!compact} &&
@@ -917,6 +920,7 @@ test(
       const controls = ids.map(id => pill.querySelector('#' + id).getBoundingClientRect());
       const refresh = getComputedStyle(pill.querySelector('#refresh svg'));
       return style.backgroundColor === 'rgba(0, 0, 0, 0.85)' && style.opacity === '1' &&
+        refresh.color === '${fuchsia400}' &&
         ['#options svg', '#close svg'].every(selector => {
           const icon = getComputedStyle(pill.querySelector(selector));
           return icon.color === refresh.color && icon.strokeWidth === refresh.strokeWidth;
@@ -959,7 +963,7 @@ test(
         button.innerText.trim() === 'Download' && button.scrollWidth <= button.clientWidth &&
         style.fontSize === '18px' && box.width === 156 && box.height === 40 &&
         icon.width === 28 && icon.height === 28 &&
-        style.backgroundColor === background && style.color === 'rgb(232, 121, 249)' &&
+        style.backgroundColor === background && style.color === '${fuchsia400}' &&
         style.border === '1px solid rgba(255, 255, 255, 0.13)' && parseFloat(style.borderRadius) >= box.height / 2 &&
         grid.right - box.right > 0 && grid.right - box.right <= 34 &&
         box.top > grid.bottom - grid.height / 2 && grid.bottom - box.bottom === 10;
@@ -1032,10 +1036,10 @@ test(
     assert.equal(await panel.inspect('document.querySelectorAll(".tile input").length'), 0);
     for (const [size, border] of [[300, '2px'], [301, '3px']]) {
       await panel.inspect(`document.querySelector(".tile").style.setProperty("--thumb", "${size}px")`);
-      assert.deepEqual(await tileState(), ['true', border + ' solid rgb(232, 121, 249)', size, size, '1']);
+      assert.deepEqual(await tileState(), ['true', `${border} solid ${fuchsia400}`, size, size, '1']);
     }
     await panel.inspect('document.querySelector(".tile").style.removeProperty("--thumb")');
-    assert.deepEqual(await tileState(), ['true', '2px solid rgb(232, 121, 249)', 160, 160, '1']);
+    assert.deepEqual(await tileState(), ['true', `2px solid ${fuchsia400}`, 160, 160, '1']);
     await checkMultiSelection(panel);
     const selectionWrites = await panel.inspect(`(() => {
       const observer = new MutationObserver(() => {});
@@ -1113,6 +1117,7 @@ test(
       normalize(policy.replace(/^#{1,2} /gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')),
     );
     const repository = policyTab.getByRole('link', { name: 'Snap Scrape repository', exact: true });
+    assert.equal(await repository.evaluate(link => globalThis.getComputedStyle(link).color), fuchsia400);
     assert.equal(await repository.getAttribute('href'), 'https://github.com/ricardosaracino/snap-scrape-chrome-extension');
     assert.equal(await repository.getAttribute('target'), '_blank');
     await policyTab.setViewportSize({ width: 318, height: 600 });
@@ -1320,7 +1325,7 @@ test(
     );
     await selectSaved();
     await panel.count(5, 60);
-    assert.deepEqual(await tileState(), ['true', '2px solid rgb(232, 121, 249)', 160, 160, '1']);
+    assert.deepEqual(await tileState(), ['true', `2px solid ${fuchsia400}`, 160, 160, '1']);
     await panel.toggleOptions('#sequential', '#bottom-up');
     await panel.click('#download');
     await duplicatePrompt(panel, true);

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import console from 'node:console';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -200,15 +200,7 @@ async function storeArtwork() {
     }
     console.log(`Store screenshots ready in release/screenshots (${screenshots.size} JPEGs, 1280 × 800)`);
 
-    // Leave the last PNG document before setting the icon preview's HTML.
-    await page.goto('about:blank');
-    await page.setViewportSize({ width: 128, height: 128 });
-    const icon = await readFile('src/icons/icon96.png', 'base64');
-    await page.setContent(`<!doctype html><body style="margin:16px">
-      <img style="display:block" src="data:image/png;base64,${icon}"></body>`);
-    const png = await page.screenshot({ omitBackground: true });
-    await writeFile(out + '/icon-128.png', png);
-    await writeFile('src/icons/icon128.png', png);
+    await copyFile('src/icons/icon128.png', out + '/icon-128.png');
 
     await page.goto(pathToFileURL(resolve('tests/fixtures/promo.html')).href);
     assert.ok(await page.evaluate(() => [...document.images].every(img => img.naturalWidth)));

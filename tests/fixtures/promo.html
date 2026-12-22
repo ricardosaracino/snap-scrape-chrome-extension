@@ -2,6 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Snap Scrape</title>
+<link rel="stylesheet" href="../../src/panel/palette.css">
 <style>
   body {
     height: 100vh;
@@ -9,12 +10,14 @@
     display: grid;
     place-items: center;
     overflow: hidden;
-    background: radial-gradient(ellipse 70vh 78vh at 50% 53%, #220c25, #1a0b20 48%, #090810 92%);
+    background: radial-gradient(ellipse 70vh 78vh at 50% 53%,
+    oklch(from var(--fuchsia-950) l c h / 40%),
+    oklch(from var(--fuchsia-950) l c h / 25%) 48%, transparent 92%) #09090b;
   }
 
   #logo {
     width: 68vh;
-    filter: drop-shadow(0 0 5vh #e879f92e)
+    filter: drop-shadow(0 0 5vh var(--primary-tint))
   }
 
   div, section {

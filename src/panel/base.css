@@ -1,8 +1,8 @@
 @import '@fontsource-variable/open-sans/index.css';
+@import './palette.css';
 
 :root {
   color-scheme: dark;
-  --primary: #e879f9;
   --ink: #18181b;
   --surface: #27272a;
   --border: #3f3f46;

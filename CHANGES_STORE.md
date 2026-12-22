@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+## [0.2.1] - Draft
+
+- The new toolbar and store icons match the fuchsia buttons, selections and progress indicators.
+- Scroll sync has a darker fuchsia background when it’s on or you hover over it.
 - You can now open the Chrome Web Store listing directly from the README.
 
-## [0.2.0] - Draft
+## [0.2.0] - 2026-12-20
 
 - The gallery fills the panel. Post titles and progress stay visible as you scroll.
 - Open Settings for Batch Mode, the version and the privacy policy. Use the arrow beside Settings to close the panel.

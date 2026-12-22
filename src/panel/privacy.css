@@ -47,5 +47,5 @@ a {
 
 a:hover,
 a:focus-visible {
-  color: var(--text);
+  color: var(--primary-hover);
 }

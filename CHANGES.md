@@ -2,16 +2,22 @@
 
 ## Unreleased
 
+## [0.2.1] - Draft
+
 ### Improved
 
 - The README now links directly to Snap Scrape on the Chrome Web Store above the instructions for installing from source.
+- The toolbar, selections, download indicators, settings and privacy links now use fuchsia-400. Lighter hover colors and darker Scroll sync backgrounds come from the same palette.
+- Updated the extension icons, favicons, screenshots, store artwork and social previews to match the fuchsia-400 accent (`#ED6AFF`).
 
 ### Technical Changes
 
 - ESLint now flags blank lines between consecutive JavaScript and TypeScript imports, including CommonJS declarations and imports in tests.
 - Updated the project instructions to keep automated changes within this repository.
+- The store screenshot script now copies the extension’s 128 px icon so refreshing screenshots preserves the supplied artwork.
+- Fixed formatting issues in source files, configuration and documentation that blocked the automated release checks.
 
-## [0.2.0] - Draft
+## [0.2.0] - 2026-12-20
 
 ### Added
 
