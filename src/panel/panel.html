@@ -105,7 +105,8 @@
   <p id="message" role="status">Scanning the page…</p>
   <div id="rows"></div>
   <div class="download-controls">
-    <p id="summary" role="status"><span>0 selected</span> · <span>0 saved</span> · <span>0 failed</span></p>
+    <div id="summary" role="status"><p class="visually-hidden"><span>0 selected</span> · <span>0 saved</span> · </p>
+      <span id="failed-count" hidden>0 failed</span></div>
     <div class="download-actions">
       <button id="retry" class="secondary" type="button" title="Retry failed downloads" hidden disabled>
         Retry

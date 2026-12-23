@@ -33,7 +33,7 @@ Each tab gets its own gallery, selection and download queue. [Duplicate detectio
 
 ## Gallery controls
 
-**Batch Mode is off by default.** Click a thumbnail to download one image or [drag across several thumbnails](assets/screenshots/panel-drag.png) to select them together. The count at the bottom left updates as you drag. Release the mouse to download the newly selected images or press **Escape** to cancel the drag.
+**Batch Mode is off by default.** Click a thumbnail to download one image or [drag across several thumbnails](assets/screenshots/panel-drag.png) to select them together. A fuchsia outline marks each selection as you drag. Release the mouse to download the newly selected images or press **Escape** to cancel the drag.
 
 A **Downloading…** badge and fuchsia outline mark each active download. Small thumbnails show just the spinner. Active images stay selected through clicks, drags, **Deselect All** and mode changes. You can still select other images.
 
@@ -81,7 +81,7 @@ If X has unloaded a post, Snap Scrape tries its last known position. If the phot
 
 ## Batch Mode
 
-Open **Settings** (☰) at the top right and turn on **Batch Mode**. Downloads wait until you click **Download**. The **selected**, **saved** and **failed** counts float at the bottom left of the gallery.
+Open **Settings** (☰) at the top right and turn on **Batch Mode**. Downloads wait until you click **Download**. Screen readers announce the selected and saved counts. If a download fails, the gallery shows the failure count and **Retry**.
 
 1. Click individual thumbnails or drag to select a range. On pages with post headings, click a title or its checkbox to select the entire post. If any images in that post are selected, clicking the heading clears them.
 2. Use **Select All** to select every image found so far or **Deselect All** to clear the current selection. Both leave **Select new images** unchanged.
@@ -163,7 +163,7 @@ On X and Twitter, Chrome chooses a preview to match the thumbnail size and your 
 
 Remote images must use HTTPS, even on HTTP pages. For local galleries, HTTP also works on `localhost` and `127.0.0.1`. Snap Scrape skips invalid thumbnail links and keeps scanning the rest of the page.
 
-On pages without dedicated support, Snap Scrape uses the generic image scanner. If a site loads a full image only in its viewer, open the image on the source page, then choose **Settings → Rescan Page** in Snap Scrape. Snap Scrape does not unlock restricted content. Use it only for images you have permission to save. Site layouts and account access can affect results.
+On pages without dedicated support, the generic scanner skips recognized emoji images and sprite sheets, even with **Ignore small images** off. If a site loads a full image only in its viewer, open the image on the source page, then choose **Settings → Rescan Page** in Snap Scrape. Snap Scrape does not unlock restricted content. Use it only for images you have permission to save. Site layouts and account access can affect results.
 
 ## Permissions and local data
 

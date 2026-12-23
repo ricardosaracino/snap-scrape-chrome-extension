@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Hide selected and saved counts in the gallery. Show the failure count when you can retry a download.
+- Skip emoji images, including the large emoji sheet on X.
+
 ## [0.2.2] - Draft
 
 - New tabs use your latest zoom, filters and download preferences by default. Click the circular arrows to turn off Sync settings.

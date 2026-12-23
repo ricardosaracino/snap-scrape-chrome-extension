@@ -102,7 +102,7 @@ h2 {
 
 #sticky-post label,
 .actions,
-#summary {
+#failed-count {
   background: rgb(0 0 0 / 85%);
   backdrop-filter: blur(12px);
   box-shadow: 0 2px 6px #0004;
@@ -394,16 +394,25 @@ body:has(#options-menu:popover-open) #options {
 
 #summary {
   margin-right: auto;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+#failed-count:not([hidden]) {
+  display: block;
   padding: 8px 13px;
   pointer-events: auto;
   color: var(--muted-text);
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  text-wrap: balance;
-}
-
-#summary span {
   white-space: nowrap;
 }
 
@@ -948,7 +957,7 @@ progress::-webkit-progress-value {
     padding: 14px;
   }
 
-  #summary {
+  #failed-count:not([hidden]) {
     padding-inline: 10px;
     font-size: 13px;
   }

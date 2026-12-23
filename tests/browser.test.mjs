@@ -1005,8 +1005,13 @@ test(
           button.right <= box.right && (!i || controls[i - 1].right <= button.left) &&
           Math.abs(button.top + button.height / 2 - box.top - box.height / 2) < 1);
     })()`);
+    const countsHidden = (current) => current.inspect(`(() => {
+      const summary = document.querySelector('#summary[role="status"]');
+      return summary.offsetWidth === 0 && summary.offsetHeight === 0 &&
+        getComputedStyle(summary.querySelector('p')).clipPath === 'inset(50%)';
+    })()`);
     const statusFits = (current) => current.inspect(`(() => {
-      const boxes = ['#summary', '#retry', '#download'].map(id => document.querySelector(id))
+      const boxes = ['#failed-count', '#retry', '#download'].map(id => document.querySelector(id))
         .filter(el => el.checkVisibility()).map(el => el.getBoundingClientRect());
       return boxes.length > 0 && innerHeight - boxes.at(-1).bottom === 10 &&
         boxes.every((box, i) => box.width > 0 && box.left >= 0 && box.right <= innerWidth &&
@@ -1046,7 +1051,7 @@ test(
         box.top > grid.bottom - grid.height / 2 && grid.bottom - box.bottom === 10;
     })()`);
     await checkView(panel, 160);
-    assert.ok(await statusFits(panel), 'counts float at the bottom of the gallery');
+    assert.ok(await countsHidden(panel), 'the status takes no space in the gallery');
     assert.ok(await galleryControlsFit(), 'the floating toolbar includes Sync settings, Settings and Close panel');
     assert.ok(await panel.inspect(`(async () => {
       const font = await document.fonts.load('600 15px "Open Sans"', 'Download');
@@ -1153,6 +1158,7 @@ test(
     await checkStickyPost(panel);
     await selectFeed(panel, 50);
     assert.equal(await panel.summary(), '50 selected · 0 saved · 0 failed');
+    assert.ok(await countsHidden(panel), 'the selection count stays hidden in Batch Mode');
     assert.ok(await panel.inspect('!document.querySelector("#auto-select").checked'));
     await panel.toggleOptions('#auto-select');
     await checkThumbnailSize(panel);
@@ -1219,7 +1225,7 @@ test(
     await panel.screenshot('narrow');
     await checkView(panel, 160);
     assert.ok(await galleryControlsFit(), 'gallery controls fit in one pill at 318 px');
-    assert.ok(await statusFits(panel), 'the counts and Download fit at 318 px');
+    assert.ok(await statusFits(panel), 'Download fits at 318 px');
     assert.ok(await downloadOverGrid(panel), 'Download stays over the grid at 318 px');
     await checkThumbnailSize(panel);
     await panel.click('#options');
@@ -1696,9 +1702,11 @@ test(
     );
 
     assert.equal(await panel.summary(), '2 selected · 0 saved · 1 failed');
+    assert.ok(await panel.inspect(`document.querySelector('#failed-count').checkVisibility() &&
+      document.querySelector('#failed-count').innerText === '1 failed'`));
     assert.ok(await statusFits(panel), 'Retry fits beside Download');
     await panel.size(280);
-    assert.ok(await statusFits(panel), 'Retry and Download fit at 280 px without covering the counts');
+    assert.ok(await statusFits(panel), 'Retry and Download fit at 280 px without covering the failure count');
     assert.ok(await galleryControlsFit(), 'gallery controls fit in one pill at 280 px');
     assert.ok(await downloadOverGrid(panel), 'Download stays over the grid when Retry appears');
     await panel.size(320);
@@ -1730,6 +1738,7 @@ test(
       'retry succeeded');
     assert.deepEqual(f.hits, [65]);
     assert.equal(await panel.summary(), '1 selected · 1 saved · 0 failed');
+    assert.ok(await countsHidden(panel), 'selected and saved counts stay hidden after a retry');
     assert.ok(await panel.inspect('!document.querySelector("#retry").checkVisibility()'));
     assert.ok(await panel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed === "false"'));
     await checkSavedBadge(panel, 8);
@@ -1747,7 +1756,7 @@ test(
     await until(() => panel.inspect('document.querySelector("#retry:enabled")?.checkVisibility()'), 'on-demand failure');
     assert.equal(await panel.summary(), '1 selected · 0 saved · 1 failed');
     assert.ok(await panel.inspect('!document.querySelector("#download").checkVisibility()'));
-    assert.ok(await statusFits(panel), 'Retry and the counts fit in on-demand mode');
+    assert.ok(await statusFits(panel), 'Retry and the failure count fit in on-demand mode');
     await replaceSource('/file/64.jpg');
     await panel.click('#retry');
     await until(() => f.active.has(64), 'on-demand retry');
@@ -1757,7 +1766,7 @@ test(
     await panel.count(0, 2);
     assert.equal(await panel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed'), 'false');
     assert.ok(await panel.inspect('!document.querySelector("#retry").checkVisibility()'));
-    assert.ok(await statusFits(panel), 'the counts stay visible after a successful retry');
+    assert.ok(await countsHidden(panel), 'the failure count disappears after a successful retry');
     await panel.toggleOptions('#advanced-mode');
     await panel.count(0, 2);
     assert.equal(await panel.summary(), '0 selected · 1 saved · 0 failed');
@@ -2834,7 +2843,7 @@ test(
     await twinPanel.count(0, 28);
     assert.ok(await twinPanel.inspect('!document.querySelector("dialog[open]")'));
     assert.ok(await twinPanel.inspect('!document.querySelector("#download").checkVisibility()'));
-    assert.ok(await statusFits(twinPanel));
+    assert.ok(await countsHidden(twinPanel));
     assert.ok(await twinPanel.inspect('document.querySelector("#download").disabled'));
     assert.ok(await twinPanel.inspect('document.querySelector("#auto-select").disabled'));
     assert.equal(f.hits.length, 0);

@@ -838,6 +838,42 @@ describe('X and Twitter', () => {
 });
 
 describe('generic pages', () => {
+  it('skips emoji sprites and inline emoji without dropping photos on X fallback pages', () => {
+    const page = 'https://x.com/messages';
+    const sprite = 'https://abs.twimg.com/responsive-web/client-web/twemoji_sprite.ca6f739f6813696ba.png';
+    const photo = 'https://pbs.twimg.com/media/abc?format=jpg&name=large';
+    fixture(
+      `<img src="${sprite}">
+      <img data-src="https://abs-0.twimg.com/emoji/v2/svg/1f600.svg">
+      <img src="${photo}" alt="😀">
+      <img src="/placeholder.png">`,
+      page,
+    );
+    loaded(document.images[0], sprite);
+    loaded(document.images[3], sprite.replace('ca6f739f6813696ba', 'new') + '?v=2');
+    const adapter = site(page);
+    expect(adapter.discover(document)).toMatchObject([
+      { images: [{ thumbnail: photo, position: 0, candidates: [photo] }] },
+    ]);
+    expect(adapter.discover(document.images[0])).toEqual([]);
+  });
+
+  it('recognizes emoji markup and asset paths without matching photo names or query strings', () => {
+    const page = 'https://example.test/';
+    fixture(
+      `<img class="inline emoji" src="/icons/1f600.png">
+      <img data-emoji="smile" src="/icons/smile.png">
+      <img srcset="/twemoji/72x72/1f600.png 1x">
+      <img src="/photos/emoji-art.jpg?tag=/emoji/">
+      <img src="/photos/myemoji.png">`,
+      page,
+    );
+    expect(items(site(page).discover(document)).map((item) => item.thumbnail)).toEqual([
+      page + 'photos/emoji-art.jpg?tag=/emoji/',
+      page + 'photos/myemoji.png',
+    ]);
+  });
+
   it('refreshes shared image headings and links on each scan', () => {
     const base = 'https://example.test/';
     fixture(

@@ -19,6 +19,9 @@ const articles = 'article,[role="article"],.gallery,[data-gallery],section';
 
 const containers = articles + ',[role="group"],figure';
 
+// Emoji sprite sheets can be much larger than ordinary photos.
+const emojiAsset = /\/(?:twemoji|emojis?)(?:\/|@|[_-]sprite[.-])/i;
+
 // Different images can share a path. Keep their full URLs out of persisted download keys.
 const sourceIds = new Map<string, string>();
 
@@ -51,7 +54,11 @@ function media(image: HTMLImageElement, position: number): Media | undefined {
 
   const thumbnail = absolute(image.currentSrc) ?? source;
 
-  if (!thumbnail) {
+  if (
+    !thumbnail ||
+    image.matches('.emoji, .twemoji, [data-emoji]') ||
+    emojiAsset.test(new URL(thumbnail).pathname)
+  ) {
     return;
   }
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Improved
+
+- Hide the selected and saved counts in the gallery while keeping them available to screen readers. Show the failure count alongside **Retry** only when downloads fail.
+
+### Fixed
+
+- Skip inline emoji images and sprite sheets such as X’s Twemoji sprite during generic page scans, even when the image is large enough to pass the size filter.
+
 ## [0.2.2] - Draft
 
 ### Added

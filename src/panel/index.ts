@@ -17,6 +17,8 @@ const retry = button('retry');
 
 const summary = document.querySelectorAll('#summary span');
 
+const failedCount = document.getElementById('failed-count')!;
+
 const advancedMode = document.querySelector<HTMLInputElement>('#advanced-mode')!;
 
 const dismiss = button('dismiss');
@@ -96,7 +98,8 @@ function enable() {
     updateModePrompt();
   }
 
-  retry.hidden = !failed;
+  failedCount.hidden = retry.hidden = !failed;
+
   retry.disabled = downloading || !failed || !port || !target;
 
   grid.setDownloading(downloading);
