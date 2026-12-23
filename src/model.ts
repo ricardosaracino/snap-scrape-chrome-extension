@@ -34,10 +34,19 @@ export interface Target {
   source: Source;
 }
 
-export interface VerifiedSelection {
-  source: Source;
+export interface DuplicateCheck {
   saved: string[];
   links: [key: string, url: string][];
+}
+
+export interface VerifiedSelection extends DuplicateCheck {
+  source: Source;
+}
+
+// Keep the page's live image lookup and the gallery's selection keys identical.
+export function itemKey(post: string, media: string) {
+
+  return JSON.stringify([post, media]);
 }
 
 export interface Media {
@@ -54,7 +63,6 @@ export interface Post<T = Media> {
   id: string;
   title: string;
   author: string;
-  permalink?: string;
   images: T[];
 }
 
@@ -131,7 +139,7 @@ export function feedOffset(
 export type GalleryAction =
   | Selection
   | { type: 'autoSelect'; enabled: boolean }
-  | { type: 'scrollSync'; enabled: boolean }
+  | { type: 'scrollSync'; enabled: boolean; align: boolean }
   | { type: 'scroll'; anchor: ScrollAnchor; position?: GalleryPosition }
   | { type: 'syncPhoto' | 'openPhoto' | 'closePhoto'; key: string }
   | { type: 'scrollFeed'; lastPost?: string };

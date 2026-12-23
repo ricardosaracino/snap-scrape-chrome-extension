@@ -6,12 +6,12 @@ import {
   parseImageUrl,
   urlFormat,
   type DownloadOptions,
+  type DuplicateCheck,
   type Mode,
   type Progress,
   type Resolution,
   type ResultUpdate,
   type Target,
-  type VerifiedSelection,
 } from '../model';
 import {
   advanceProgress,
@@ -28,8 +28,6 @@ import { DownloadPool } from './pool';
 import { type Store } from './store';
 
 const progressInterval = 100;
-
-type DuplicateCheck = Pick<VerifiedSelection, 'saved' | 'links'>;
 
 type Duplicates = Map<string, 'saved' | 'active'>;
 
@@ -58,10 +56,29 @@ export interface Effects {
   notify(progress: Progress): void;
 }
 
+// Each click or drag appends a range with its own settings and duplicate decision.
+// The exclusive ends are ordered, even when a range downloads bottom up.
+function selectionIndex({ selections }: Batch, { position }: Entry) {
+
+  let low = 0;
+  let high = selections.length - 1;
+
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+
+    if (position < selections[mid].end) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+
+  return low;
+}
+
 function optionsFor(batch: Batch, entry: Entry) {
 
-  // Each click or drag keeps its own settings, even if it joins an active queue.
-  return batch.selections.find(({ end }) => entry.position < end)?.options ?? batch.options;
+  return batch.selections[selectionIndex(batch, entry)].options ?? batch.options;
 }
 
 function isFinished(entry: Entry) {
@@ -227,18 +244,22 @@ export class Queue {
 
     const selection = batch.selections.length - 1;
 
-    const matches = entries.filter((entry) => duplicates.has(entry.key));
+    const matches: Entry[] = [];
 
-    for (const entry of matches) {
-      entry.duplicateSelection = selection;
+    let inProgress = false;
+
+    for (const entry of entries) {
+      const status = duplicates.get(entry.key);
+
+      if (status) {
+        inProgress ||= status === 'active';
+        entry.duplicateSelection = selection;
+        matches.push(entry);
+      }
     }
 
     if (matches.length) {
-      promptForDuplicates(
-        batch,
-        selection,
-        matches.some((entry) => duplicates.get(entry.key) === 'active'),
-      );
+      promptForDuplicates(batch, selection, inProgress);
     }
 
     return matches;
@@ -326,11 +347,13 @@ export class Queue {
     duplicates?: Duplicates,
   ) {
 
-    const busy = new Set(
-      batch.entries
-        .filter((entry) => entry.state === 'pending' || isLive(entry))
-        .map((entry) => entry.key),
-    );
+    const busy = new Set<string>();
+
+    for (const entry of batch.entries) {
+      if (!isFinished(entry)) {
+        busy.add(entry.key);
+      }
+    }
 
     const added = (options.bottomUp ? keys.toReversed() : keys)
       .filter((key) => !busy.has(key))
@@ -683,15 +706,6 @@ export class Queue {
     return !this.closed && batch === this.current && !batch.cancelled && this.active.has(entry);
   }
 
-  private async saveName(batch: Batch, entry: Entry) {
-
-    const handle = entry.handle ?? batch.target.source.handle;
-
-    entry.stem = prefix(handle) + ' ' + (await this.store.nextTimestamp(handle));
-
-    await this.store.save(batch, [entry]);
-  }
-
   private lookup(batch: Batch, entry: Entry) {
 
     // Recheck the live document after confirmation, even if the worker stayed awake.
@@ -709,7 +723,7 @@ export class Queue {
     }
 
     // An on-demand click can join a batch without inheriting the last click's answer.
-    const selection = batch.selections.findIndex(({ end }) => entry.position < end);
+    const selection = selectionIndex(batch, entry);
 
     const { allowDuplicates } = batch.selections[selection];
 
@@ -839,11 +853,7 @@ export class Queue {
 
       try {
 
-        if (batch.mode === 'parallel') {
-          entry.stem = await this.store.prepare(batch, entry);
-        } else {
-          await this.saveName(batch, entry);
-        }
+        entry.stem = await this.store.prepare(batch, entry);
 
       } catch {
 
@@ -856,16 +866,16 @@ export class Queue {
         return;
       }
 
-      if (!this.isCurrent(batch, entry) || entry.state !== 'starting') {
+      if (
+        !this.isCurrent(batch, entry) ||
+        entry.state !== 'starting' ||
+        this.stopRequested === batch.id
+      ) {
         return;
       }
 
       if (batch.mode === 'parallel') {
         this.urls.set(entry, url);
-      }
-
-      if (this.closed || this.stopRequested === batch.id) {
-        return;
       }
 
       this.effects.report(batch, entry, 'downloading');
@@ -1037,7 +1047,7 @@ export class Queue {
       // Only sequential downloads follow the response time. Parallel downloads
       // keep their dispatch timestamp even if responses arrive out of order.
       if (batch.mode === 'sequential') {
-        await this.saveName(batch, entry);
+        entry.stem = await this.store.prepare(batch, entry);
       } else {
         this.mimes.set(entry, mime);
 

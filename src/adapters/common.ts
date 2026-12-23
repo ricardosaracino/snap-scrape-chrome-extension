@@ -13,7 +13,7 @@ import {
 
 type Context = Omit<Source, 'session' | 'revision'>;
 
-export type Found = Post & { anchor: Element };
+export type Found = Post & { anchor: Element; permalink?: string };
 
 export interface Adapter {
   context: Context;
@@ -23,7 +23,7 @@ export interface Adapter {
 
   scrollFeed?(position?: GalleryPosition, signal?: AbortSignal, lastPost?: string): void;
 
-  feedPosition?(): FeedPosition | undefined;
+  feedPosition?(initial?: boolean): FeedPosition | undefined;
 
   viewer?: {
     current(href: string): { id: string; position: number } | undefined;

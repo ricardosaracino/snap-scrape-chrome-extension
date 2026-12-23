@@ -1,4 +1,4 @@
-import { webUrl, type Media } from '../model';
+import { parseWebUrl, type Media } from '../model';
 import {
   absolute,
   context,
@@ -33,9 +33,9 @@ function identify(card: Element, single?: string) {
 
   const link = card.querySelector<HTMLAnchorElement>('a[href*="/posts/"]');
 
-  const permalink = absolute(link?.getAttribute('href'));
+  const url = parseWebUrl(link?.getAttribute('href'), document.baseURI);
 
-  const path = permalink && new URL(permalink).pathname;
+  const path = url?.pathname;
 
   // The full post has its title and gallery in sibling containers, with no self-link.
   const primary =
@@ -53,7 +53,7 @@ function identify(card: Element, single?: string) {
     text(card.querySelector('h1,h2,h3,[role="heading"]')) ||
     text(link);
 
-  return { id, permalink, title };
+  return { id, permalink: url?.href, title };
 }
 
 function locked(card: Element) {
@@ -93,9 +93,9 @@ function idFor(element: Element) {
   );
 }
 
-function mediaId(src: string) {
+function mediaId(src: URL | string) {
 
-  const url = new URL(src);
+  const url = typeof src === 'string' ? new URL(src) : src;
 
   // Patreon varies the resize path and signature after the post and media IDs.
   return url.protocol === 'https:' && url.hostname.endsWith('.patreonusercontent.com')
@@ -103,13 +103,10 @@ function mediaId(src: string) {
     : undefined;
 }
 
-function resized(src: string) {
+// Only inspect transformations on recognized Patreon media paths.
+function resized(url: URL) {
 
-  if (!mediaId(src)) {
-    return false;
-  }
-
-  const variant = new URL(src).pathname.split('/').at(-2)!;
+  const variant = url.pathname.split('/').at(-2)!;
 
   if (/^(preview|thumbnail|thumb|small)$/i.test(variant)) {
     return true;
@@ -138,14 +135,14 @@ async function originalFiles(ids: string[]) {
   const files = new Map<string, string[]>();
 
   for (const value of Array.isArray(urls) ? urls : []) {
-    const url = webUrl(value);
+    const url = parseWebUrl(value);
 
     const id = url && mediaId(url);
 
     if (url && id && !resized(url)) {
       const candidates = files.get(id) ?? [];
 
-      candidates.push(url);
+      candidates.push(url.href);
       files.set(id, candidates);
     }
   }
@@ -170,18 +167,21 @@ function slide(image: HTMLImageElement, position: number, single?: string): Medi
         preview(image) ??
         sources[0]?.url);
 
+  if (!thumbnail) {
+    return;
+  }
+
+  const url = new URL(thumbnail);
+
   if (
-    !thumbnail ||
-    /avatar|profile[_ -]?image|banner|emoji|gift|logo|icon/i.test(
-      image.alt + ' ' + new URL(thumbnail).pathname,
-    )
+    /avatar|profile[_ -]?image|banner|emoji|gift|logo|icon/i.test(image.alt + ' ' + url.pathname)
   ) {
     return;
   }
 
   const label = index(image);
 
-  const identity = mediaId(thumbnail);
+  const identity = mediaId(url);
 
   if (
     single &&
@@ -199,20 +199,24 @@ function slide(image: HTMLImageElement, position: number, single?: string): Medi
     )
     : [];
 
-  const candidates = [
+  const candidates = new Set([
     absolute(image.dataset.original),
     link,
     sources[0]?.url,
     ...matchingSources,
-  ].filter((url): url is string => {
+  ]);
 
-    if (!url || url === thumbnail || resized(url)) {
+  const originals = [...candidates].filter((value): value is string => {
+
+    if (!value || value === thumbnail) {
       return false;
     }
 
-    const file = mediaId(url);
+    const candidate = new URL(value);
 
-    return !identity || !file || identity === file;
+    const file = mediaId(candidate);
+
+    return !file || ((!identity || identity === file) && !resized(candidate));
   });
 
   const previewOnly = !!image.closest('[data-preview-only="true"]');
@@ -220,11 +224,11 @@ function slide(image: HTMLImageElement, position: number, single?: string): Medi
   // An unmodified gallery file can be the original. A resized preview cannot.
   if (
     !previewOnly &&
-    !candidates.length &&
+    !originals.length &&
     image.dataset.tag === 'gallery-image' &&
-    !resized(thumbnail)
+    (!identity || !resized(url))
   ) {
-    candidates.push(thumbnail);
+    originals.push(thumbnail);
   }
 
   return {
@@ -232,7 +236,7 @@ function slide(image: HTMLImageElement, position: number, single?: string): Medi
     position: label ?? position,
     thumbnail,
     ...imageSize(image, thumbnail),
-    candidates: [...new Set(candidates)],
+    candidates: originals,
     previewOnly,
   };
 }
@@ -431,11 +435,16 @@ export const patreon: Site = {
           urls?.length ? 'first' : 'largest',
         );
 
-        if (result.kind === 'noHighRes' && !target.previewOnly && resized(target.thumbnail)) {
+        if (
+          result.kind === 'noHighRes' &&
+          !target.previewOnly &&
+          id &&
+          resized(new URL(target.thumbnail))
+        ) {
           return {
             ...result,
             reason:
-              'Only a resized preview was found. Open the full image on Patreon and refresh Snap Scrape.',
+              'Only a resized preview was found. Open the full image on Patreon, then choose Settings → Rescan Page.',
           };
         }
 

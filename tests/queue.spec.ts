@@ -31,6 +31,17 @@ function openStore(session = sessionStorageMock()) {
   return openStores(session).forTab(target.tabId);
 }
 
+// Exercise filename allocation through a real checkpoint in a separate tab.
+async function nextStem(stores: ReturnType<typeof openStores>, handle: string, tabId = 99) {
+  const store = stores.forTab(tabId);
+  const batch = await store.create({ ...target, tabId, source: { ...target.source, handle } }, ['A'], 'sequential');
+  const [entry] = batch.entries;
+  entry.state = 'starting';
+  const stem = await store.prepare(batch, entry);
+  await store.remove();
+  return stem;
+}
+
 async function answerDuplicates(queue: Queue, allow: boolean, selection = 0) {
   await wait(() => expect(queue.status()?.duplicate?.selection).toBe(selection));
   expect(await queue.decideDuplicates(queue.status()!.id, selection, allow)).toBe(true);
@@ -659,33 +670,49 @@ it('recovers both queues and clocks within the session and starts fresh on brows
   const session = sessionStorageMock();
   const stores = openStores(session);
   vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 1).getTime());
-  const stamp = await stores.forTab(5).nextTimestamp('shared');
+  const stamp = await nextStem(stores, 'shared', 5);
   const batch = await stores.forTab(5).create(target, ['old'], 'sequential', { bottomUp: true });
   await stores.forTab(8).create({ ...target, tabId: 8 }, ['other'], 'parallel');
   const resumed = openStores(session);
   expect(await resumed.tabIds()).toEqual([5, 8]);
   expect(await resumed.forTab(5).load()).toEqual(batch);
-  expect(await resumed.forTab(8).nextTimestamp('shared') > stamp).toBe(true);
+  expect(await nextStem(resumed, 'shared') > stamp).toBe(true);
   const fresh = openStores(sessionStorageMock());
   expect(await fresh.tabIds()).toEqual([]);
   expect(await fresh.forTab(5).load()).toBeUndefined();
-  expect(await fresh.forTab(5).nextTimestamp('shared')).toBe(stamp);
+  expect(await nextStem(fresh, 'shared', 5)).toBe(stamp);
 });
 
 it('formats local time and keeps names unique across ties, clock rollback and restarts', async () => {
   const session = sessionStorageMock();
-  const store = openStore(session);
+  const stores = openStores(session);
   const start = new Date(2006, 0, 2, 3, 4, 5, 998).getTime();
   const now = vi.spyOn(Date, 'now').mockReturnValue(start);
-  expect(await store.nextTimestamp('@UserHandle')).toBe('060102030405998');
-  expect(await store.nextTimestamp('@UserHandle')).toBe('060102030405999');
-  expect(await store.nextTimestamp('@UserHandle')).toBe('060102030406000');
+  expect(await nextStem(stores, '@UserHandle')).toBe('UserHandle 060102030405998');
+  expect(await nextStem(stores, '@UserHandle')).toBe('UserHandle 060102030405999');
+  expect(await nextStem(stores, '@UserHandle')).toBe('UserHandle 060102030406000');
   now.mockReturnValue(start - 1000);
-  expect(await openStore(session).nextTimestamp('userhandle')).toBe('060102030406001');
-  expect(await openStore(session).nextTimestamp('Other')).toBe('060102030404998');
+  expect(await nextStem(openStores(session), 'userhandle')).toBe('userhandle 060102030406001');
+  expect(await nextStem(openStores(session), 'Other')).toBe('Other 060102030404998');
   expect(prefix('@NUL. ')).toBe('_NUL');
   expect(prefix('@a\\b/c\u0001.. ')).toBe('a_b_c_');
   expect(prefix('@...')).toBe('Images');
+});
+
+it('saves each sequential filename and clock in the same write at dispatch and response', async () => {
+  const session = sessionStorageMock();
+  const set = vi.spyOn(session, 'set');
+  const h = harness(openStore(session));
+  await h.queue.begin(target, ['A'], 'sequential');
+  await wait(() => expect(h.starts).toHaveLength(1));
+  const name = await h.queue.filename(1, 'https://photos.test/A.jpg', 'image/png');
+  const writes = set.mock.calls.map(([records]) => records).filter((records) => 'clock:userhandle' in records);
+  expect(writes).toHaveLength(2);
+  const [start, response] = writes.map((records) => JSON.parse(String(records['queue:5:0'])));
+  expect(start.stem + '.jpg').toBe(h.starts[0].name);
+  expect(response.stem + '.png').toBe(name);
+  expect((await openStore(session).load())?.entries[0]).toMatchObject(response);
+  await h.finish('A');
 });
 
 it('timestamps each sequential file when Chrome receives the response, including delayed responses', async () => {
@@ -791,7 +818,7 @@ it('names parallel X files by post author and advances ties only for the same ha
   expect(await h.queue.filename(hills.id, 'https://photos.test/B.jpg', 'image/png')).toBe(
     'Hills 260102030405678.png',
   );
-  expect(await openStore(session).nextTimestamp('sky')).toBe('260102030405680');
+  expect(await nextStem(openStores(session), 'sky')).toBe('sky 260102030405680');
   await h.queue.cancel(h.queue.status()!.id);
 });
 
@@ -1233,8 +1260,9 @@ it('resumes bottom up and keeps sequential filenames in order even with a frozen
   expect(keys).toEqual(['A', 'B', 'C']);
   const first = batch.entries[0];
   expect(first.key).toBe('C');
+  first.state = 'starting';
+  first.stem = await store.prepare(batch, first);
   first.state = 'saved';
-  first.stem = 'UserHandle ' + await store.nextTimestamp(target.source.handle);
   await store.save(batch, [first]);
   await h.queue.restore();
   for (const [index, key] of ['B', 'A'].entries()) {
@@ -1529,12 +1557,11 @@ it('closes the dispatch gate when cancel arrives during the start-attempt write'
   const written = Promise.withResolvers<void>();
   const h = harness({
     ...store,
-    async save(batch, changed) {
-      if (changed.some((entry) => entry.state === 'starting')) {
-        waiting.resolve();
-        await written.promise;
-      }
-      await store.save(batch, changed);
+    async prepare(batch, entry) {
+      expect(entry.state).toBe('starting');
+      waiting.resolve();
+      await written.promise;
+      return store.prepare(batch, entry);
     },
   });
   await h.queue.begin(target, ['A', 'B'], 'sequential');
@@ -1647,7 +1674,7 @@ it('saves 5,000 unique parallel names under a frozen clock with bounded work and
   expect(entries.every((entry) => entry.state === 'saved' && names.has(entry.stem + '.jpg'))).toBe(true);
   expect(new Set(entries.map((entry) => entry.downloadId)).size).toBe(5000);
   now.mockReturnValue(0);
-  expect(await openStore(session).nextTimestamp(target.source.handle)).toBe('260102030410000');
+  expect(await nextStem(openStores(session), target.source.handle)).toBe('UserHandle 260102030410000');
   const keys = await session.getKeys();
   const buckets = keys.filter((key) => key.startsWith('saved:'));
   expect(keys.filter((key) => !key.startsWith('saved:'))).toEqual(['clock:userhandle']);

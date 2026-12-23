@@ -3,6 +3,9 @@ import type { Grid } from './grid';
 
 type PanelValues = Record<string, boolean | number>;
 
+// A fresh session syncs changes immediately. Only an explicit opt-out stores false.
+type PanelDefaults = PanelValues | false;
+
 export function bindOptions(tabId: number | undefined, grid: Grid) {
 
   const input = (id: string) => document.getElementById(id) as HTMLInputElement;
@@ -12,6 +15,10 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
   const sequential = input('sequential');
 
   const advancedMode = input('advanced-mode');
+
+  const autoSelect = input('auto-select');
+
+  const syncSettings = document.querySelector<HTMLButtonElement>('#sync-settings')!;
 
   const scrollSync = document.querySelector<HTMLButtonElement>('#scroll-sync')!;
 
@@ -25,21 +32,14 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
 
   const switches = [sequential, bottomUp, ignoreSmall, ignoreGifs, handleFolder];
 
-  const shared = [
-    bottomUp.id,
-    ignoreSmall.id,
-    ignoreGifs.id,
-    handleFolder.id,
-    scrollSync.id,
-    'zoom',
-  ];
-
   // Older panels saved these switches in the extension's Web Storage.
   for (const control of switches) {
     localStorage.removeItem(control.id);
   }
 
   const key = tabId === undefined ? undefined : optionsKey(tabId);
+
+  const session = chrome.storage.session;
 
   let values: PanelValues = {};
 
@@ -73,34 +73,76 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
     grid.filterImages(ignoreSmall.checked, ignoreGifs.checked);
   }
 
-  function save(id: string, value: boolean | number) {
+  function showSettingsSync(enabled: boolean) {
 
-    values[id] = value;
+    syncSettings.ariaPressed = String(enabled);
+    syncSettings.title = enabled
+      ? 'Stop syncing settings for new tabs'
+      : 'Sync settings for new tabs';
+  }
 
-    if (key) {
-      void chrome.storage.session.set({
-        [key]: values,
-        ...(shared.includes(id) && { [id]: value }),
+  // Serialize edits across panels so a change in one tab cannot undo another tab's
+  // preferences or recreate defaults after settings sync is switched off.
+  async function updateDefaults(change: (current: PanelDefaults) => PanelDefaults) {
+
+    try {
+
+      await navigator.locks.request('panelDefaults', async () => {
+
+        const { panelDefaults = {} } = await session.get<{ panelDefaults?: PanelDefaults }>(
+          'panelDefaults',
+        );
+
+        const next = change(panelDefaults);
+
+        if (next !== panelDefaults) {
+          await session.set({ panelDefaults: next });
+        }
       });
+
+    } catch {
+
+      grid.notify('Could not sync settings for new tabs. Try again.');
     }
   }
 
+  function savePreference(id: string, value: boolean | number) {
+
+    // The page already remembers Select new images for this feed.
+    if (key && id !== autoSelect.id) {
+      values[id] = value;
+      void session.set({ [key]: values });
+    }
+
+    // The toolbar can still show the previous state while a toggle is in flight.
+    void updateDefaults((current) => current && { ...current, [id]: value });
+  }
+
+  autoSelect.addEventListener('change', () => savePreference(autoSelect.id, autoSelect.checked));
+
+  syncSettings.onclick = () => {
+
+    const snapshot = { ...values, [autoSelect.id]: autoSelect.checked };
+
+    void updateDefaults((current) => (current ? false : snapshot));
+  };
+
   function bindView() {
 
-    grid.setScrollSync(values[scrollSync.id] === true);
+    grid.setScrollSync(values[scrollSync.id] !== false);
 
     scrollSync.onclick = () => {
 
-      const enabled = !values[scrollSync.id];
+      const enabled = scrollSync.ariaPressed !== 'true';
 
       grid.setScrollSync(enabled);
 
-      save(scrollSync.id, enabled);
+      savePreference(scrollSync.id, enabled);
     };
 
     const zoom = typeof values.zoom === 'number' ? values.zoom : undefined;
 
-    grid.bindScrollControls(zoom, (size) => save('zoom', size));
+    grid.bindScrollControls(zoom, (size) => savePreference('zoom', size));
   }
 
   async function load() {
@@ -113,11 +155,24 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
       return;
     }
 
-    const saved = await chrome.storage.session.get<Record<string, PanelValues>>(key);
+    const saved = await session.get<Record<string, PanelDefaults>>([key, 'panelDefaults']);
 
-    // Take the shared defaults once. Changing a preference in another panel
-    // must not change this tab's view, even while this panel is closed.
-    values = saved[key] ?? (await chrome.storage.session.get<PanelValues>(shared));
+    // Only the toggle follows other panels. Each open tab keeps its own settings.
+    showSettingsSync(saved.panelDefaults !== false);
+
+    session.onChanged.addListener(({ panelDefaults }) => {
+
+      if (panelDefaults) {
+        showSettingsSync(panelDefaults.newValue !== false);
+      }
+    });
+
+    // Copy defaults once. The page owns Select new images after the first scan.
+    values = saved[key] || saved.panelDefaults || {};
+
+    grid.selectNewOnLoad = values[advancedMode.id] === true && values[autoSelect.id] === true;
+
+    delete values[autoSelect.id];
 
     for (const control of switches) {
       control.checked = Boolean(values[control.id] ?? control.defaultChecked);
@@ -125,7 +180,7 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
       control.disabled = false;
       control.onchange = () => {
 
-        save(control.id, control.checked);
+        savePreference(control.id, control.checked);
 
         apply();
       };
@@ -134,8 +189,10 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
     advancedMode.checked = values[advancedMode.id] === true;
 
     if (!saved[key]) {
-      await chrome.storage.session.set({ [key]: values });
+      await session.set({ [key]: values });
     }
+
+    syncSettings.disabled = false;
 
     apply();
   }
@@ -144,7 +201,7 @@ export function bindOptions(tabId: number | undefined, grid: Grid) {
 
     advancedMode.checked = enabled;
 
-    save(advancedMode.id, enabled);
+    savePreference(advancedMode.id, enabled);
 
     apply();
   }

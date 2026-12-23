@@ -28,8 +28,6 @@ export interface Store {
 
   hasDownloaded(hash: string): boolean;
 
-  nextTimestamp(handle: string): Promise<string>;
-
   prepare(batch: Batch, entry: Entry): Promise<string>;
 
   save(batch: Batch, changed: Entry[]): Promise<void>;
@@ -258,21 +256,6 @@ export function openStores(session: SessionStorage) {
       hasDownloaded(hash) {
 
         return history.get(historyKey(hash))?.includes(hash) ?? false;
-      },
-      async nextTimestamp(handle) {
-
-        let stamp = '';
-
-        await schedule(async () => {
-
-          const records = {};
-
-          [stamp] = await reserve([prefix(handle)], records);
-
-          await session.set(records);
-        });
-
-        return stamp;
       },
       async prepare(batch, entry) {
 

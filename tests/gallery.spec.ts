@@ -15,6 +15,34 @@ function post(id: string, count = 10): Post {
   };
 }
 
+it('keeps page elements and adapter links out of new and refreshed groups', () => {
+  const gallery = new Gallery();
+  const found = { ...post('A', 1), anchor: {}, permalink: 'https://photos.test/post?token=private' };
+  gallery.merge([found]);
+  gallery.merge([{ ...found, title: 'Updated', author: 'New author' }]);
+  expect(gallery.groups.get('A')).toEqual({
+    id: 'A', title: 'Updated', author: 'New author', images: [expect.objectContaining({ id: 'A1' })],
+  });
+});
+
+it('rejects a stale selection and only checks known originals for a multi-image download', () => {
+  const gallery = new Gallery();
+  const group = post('A', 5);
+  for (const image of group.images) {
+    image.candidates = [image.thumbnail];
+  }
+  group.images[2].previewOnly = true;
+  group.images[3].candidates?.push('https://photos.test/alternate.jpg');
+  gallery.merge([group]);
+  const [saved, direct, preview, ambiguous] = gallery.groups.get('A')!.images;
+  saved.result = 'saved';
+  expect(gallery.verify([direct.key])).toEqual({ saved: [], links: [] });
+  expect(gallery.verify([saved.key, direct.key, 'missing'])).toBeNull();
+  expect(gallery.verify([direct.key, preview.key, ambiguous.key, saved.key])).toEqual({
+    saved: [saved.key], links: [[direct.key, direct.thumbnail]],
+  });
+});
+
 it('starts empty and Select all only includes images already discovered', () => {
   const gallery = new Gallery();
   gallery.merge([post('A', 2)]);

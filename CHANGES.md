@@ -2,24 +2,47 @@
 
 ## Unreleased
 
+## [0.2.2] - Draft
+
+### Added
+
+- Enable **Sync settings** by default each time Chrome starts. Changes to zoom, Scroll sync and other preferences apply to new tabs. Turning sync off clears the shared defaults and leaves existing panels unchanged. Turning it back on copies the current tab’s settings.
+
 ### Improved
 
-- Reuse headings and links for images in the same container during a page scan. Refresh still picks up changes to the page.
-- Reduce repeated URL parsing, gallery scans and selection checks when loading photos, dragging across a post or starting downloads.
+- Offer **Download**, **Discard** and **Cancel** when turning off Batch Mode. Show how many selected images match the filters. Download checks duplicates and keeps unfinished or hidden selections available for the next batch. Discard clears all selections except active downloads. Cancel and Escape keep Batch Mode on.
+- Widen confirmation and download progress dialogs to 480px where space allows. Place **Cancel** on the left, **Discard** in the middle and **Download** on the right when leaving Batch Mode. Keep **Download** first in the tab order and let **Cancel** wrap below the other actions in narrow panels.
+- Turn on Scroll sync by default on supported X and Twitter pages. A saved choice to turn it off still applies.
+- Move **Refresh** from the toolbar to a full-width fuchsia **Rescan Page** button below the Settings heading. Close the menu when a scan starts and keep the selection and scroll position on the same feed.
+- Use **Private by Design** for the privacy link in Settings and its screen reader label.
+- Space out the toolbar controls, replace the dots with a three-line Settings icon and center the × in the Close panel icon. Use paired circular arrows for **Sync settings**. Both toolbar toggles use a dark fuchsia highlight when on and a gray slashed icon when off.
+- Keep the first and last rows clear of the controls, add shadows at the gallery edges and show a fuchsia scrollbar thumb on a transparent track without arrows.
+- Show unselected photos at full brightness.
+- Use 15px semibold text for all buttons. Give **Download** and **Discard** the same fuchsia fill and use the **Skip duplicates** outline for secondary actions. Remove the icons from the gallery’s **Download** and **Retry** buttons.
+- Reuse headings and links for images in the same container during a page scan. Rescanning still picks up changes to the page.
+- Reduce repeated URL parsing when matching Patreon originals and skip duplicate candidates before checking for resized previews.
+- Check only the images in the drag box for additions and toggles. Apply changes together before refreshing the gallery counts.
+- Release references to posts that leave the page while preserving their gallery order and selections. Avoid copying groups for the continuous X grid.
 - Stop scanning X Media grid links once every requested post has been matched.
 
 ### Fixed
 
+- Keep X and Twitter feeds in place when closing, reopening or resizing the panel. With Scroll sync on, the gallery follows the current post even if you scrolled while the panel was closed.
 - Keep the gallery scan running when a photo has a malformed link to an original.
 - Explain that a duplicate in a multi-image selection may still be downloading in another tab.
 - Clear each active download badge once when Chrome cancels a transfer while the worker is recovering a queue.
 
 ### Technical Changes
 
-- Share URL validation, duplicate checks and download lookup logic between scanning, filename handling and queue updates.
+- Use the bundled variable Open Sans font in the side panel and offline privacy page, with system font fallbacks.
+- Check toolbar layout, gallery spacing, font loading, button styles, dialog layout and saved settings across tabs and browser restarts in Chromium.
+- Share image keys between page scans and the gallery. Validate selections and collect known duplicates in one pass. Keep page elements and post links out of gallery messages.
+- Share URL validation and active download lookups. Use the same ordered selection ranges to find download settings and duplicate decisions for each click or drag.
+- Save each sequential filename and its timestamp in a single session storage write, using the same recovery logic as parallel downloads. Test that cancellation during the write prevents dispatch.
 - Limit image resolution diagnostics to a candidate count and preview-only flag. The worker still receives the chosen URL for the download.
-- Check both lockfile version fields against the package and manifest before packaging.
-- Simplify the Windows screenshot helper now that only store screenshots need a browser window.
+- Read the Chrome target and icon paths from the manifest. Package only the current build outputs, validate toolbar and extension icons, and check both lockfile versions against the package and manifest.
+- Update the README and privacy policy to explain session defaults, download recovery and the choices when leaving Batch Mode. Refresh the panel and store screenshots for 0.2.2 and wait for all five sample columns before capture.
+- Remove unused toolbar classes, share text colors across the panel and privacy page, and standardize formatting in source files, scripts and configuration.
 - Remove the unused SVG album generator and test that refreshed headings and reordered posts preserve image selections.
 
 ## [0.2.1] - Draft

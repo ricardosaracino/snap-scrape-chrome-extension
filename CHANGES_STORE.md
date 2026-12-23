@@ -2,9 +2,16 @@
 
 ## Unreleased
 
-- Large galleries scan faster and need fewer checks as you select photos.
-- A broken image link no longer stops the rest of the gallery from loading.
-- The duplicate warning now covers photos still downloading in another tab.
+## [0.2.2] - Draft
+
+- New tabs use your latest zoom, filters and download preferences by default. Click the circular arrows to turn off Sync settings.
+- When leaving Batch Mode, choose Download, Discard or Cancel.
+- Open Settings and choose Rescan Page to refresh the gallery without losing your place.
+- Choose Private by Design in Settings to read the privacy policy offline.
+- Scroll sync starts on for supported X and Twitter feeds. Reopening the panel brings the gallery to your current post without moving the feed.
+- See unselected photos at full brightness with more space above and below the gallery.
+- Large galleries load and respond to drag selections more efficiently.
+- A broken image link no longer stops the scan. Duplicate warnings include downloads in other tabs.
 
 ## [0.2.1] - Draft
 

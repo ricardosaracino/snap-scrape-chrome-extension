@@ -1,4 +1,4 @@
-import { type Media } from '../model';
+import { itemKey, type Media } from '../model';
 import {
   absolute,
   context,
@@ -141,7 +141,7 @@ export const generic: Site = {
             continue;
           }
 
-          const key = JSON.stringify([id, item.id]);
+          const key = itemKey(id, item.id);
 
           if (seen.has(key)) {
             // A shared placeholder may later load a different picture.

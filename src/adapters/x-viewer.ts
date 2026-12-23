@@ -350,9 +350,15 @@ export function xViewer(
 
       measure(id, image);
     },
-    feedPosition() {
+    feedPosition(initial = false) {
 
-      if (window.scrollY === panelTop || pending || opened || document.querySelector(dialogs)) {
+      // A new panel needs the live position even if the previous panel scrolled here.
+      if (
+        (!initial && window.scrollY === panelTop) ||
+        pending ||
+        opened ||
+        document.querySelector(dialogs)
+      ) {
         return;
       }
 

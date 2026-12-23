@@ -57,7 +57,6 @@
           </svg>
         </button>
       </div>
-      <span class="divider" aria-hidden="true"></span>
       <div class="tools" role="group" aria-label="Image selection">
         <button id="all" type="button" aria-label="Select All" title="Select All" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -71,36 +70,34 @@
             <path d="m11.5 11.5 5.5 5.5m0-5.5L11.5 17"/>
           </svg>
         </button>
-        <span class="divider" aria-hidden="true"></span>
       </div>
-      <button id="scroll-sync" class="icon" type="button" aria-label="Scroll sync" aria-pressed="false"
-              title="Enable scroll sync" hidden>
+      <button id="scroll-sync" type="button" aria-label="Scroll sync" aria-pressed="true"
+              title="Disable scroll sync" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path class="sync-on"
                 d="M6.5 3v18M3 6.5 6.5 3 10 6.5M3 17.5 6.5 21l3.5-3.5M17.5 3v18M14 6.5 17.5 3 21 6.5M14 17.5l3.5 3.5 3.5-3.5"/>
           <path class="sync-off" d="M6.5 10v11M3 17.5 6.5 21l3.5-3.5M17.5 3v11M14 6.5 17.5 3 21 6.5M3 3l18 18"/>
         </svg>
       </button>
-      <button id="refresh" class="icon" type="button" aria-label="Refresh" title="Refresh">
+      <button id="sync-settings" type="button" aria-label="Sync settings"
+              aria-pressed="true" title="Stop syncing settings for new tabs" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 10a9 9 0 0 1 15-5l3 3M21 3v5h-5m5 6a9 9 0 0 1-15 5l-3-3m0 5v-5h5"/>
+          <path d="M17 7.5l3.5.85.85-3.5M7 16.5l-3.5-.85-.85 3.5"/>
+          <path class="sync-on" d="M2.75 12.5a9.25 9.25 0 0 1 17.75-4.15M21.25 11.5a9.25 9.25 0 0 1-17.75 4.15"/>
+          <path class="sync-off"
+                d="M3 3l18 18M2.75 12.5A9.25 9.25 0 0 1 3.65 8M8 3.65A9.25 9.25 0 0 1 20.5 8.35M21.25 11.5a9.25 9.25 0 0 1-.9 4.5M16 20.35A9.25 9.25 0 0 1 3.5 15.65"/>
         </svg>
       </button>
-      <span class="divider" aria-hidden="true"></span>
-      <button id="options" class="icon" type="button" aria-label="Settings" title="Settings"
+      <button id="options" type="button" aria-label="Settings" title="Settings"
               popovertarget="options-menu">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <g fill="currentColor" stroke="none">
-            <circle cx="12" cy="5" r="2.25"/>
-            <circle cx="12" cy="12" r="2.25"/>
-            <circle cx="12" cy="19" r="2.25"/>
-          </g>
+          <path d="M3 5h18M3 12h18M3 19h18"/>
         </svg>
       </button>
-      <button id="close" class="icon" type="button" aria-label="Close panel" title="Close panel">
+      <button id="close" type="button" aria-label="Close panel" title="Close panel">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="2" y="4" width="20" height="16" rx="2"/>
-          <path d="M15 4v16M5 12h7M9 9l3 3-3 3"/>
+          <rect x="2.5" y="3.5" width="19" height="17" rx="2"/>
+          <path d="M9.5 3.5v17M13.5 10l4 4m0-4-4 4"/>
         </svg>
       </button>
     </div>
@@ -110,16 +107,10 @@
   <div class="download-controls">
     <p id="summary" role="status"><span>0 selected</span> · <span>0 saved</span> · <span>0 failed</span></p>
     <div class="download-actions">
-      <button id="retry" type="button" title="Retry failed downloads" hidden disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/>
-        </svg>
+      <button id="retry" class="secondary" type="button" title="Retry failed downloads" hidden disabled>
         Retry
       </button>
-      <button id="download" type="button" title="Download selected images" disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/>
-        </svg>
+      <button id="download" class="primary" type="button" title="Download selected images" disabled>
         Download
       </button>
     </div>
@@ -129,13 +120,16 @@
 <section id="options-menu" popover="auto" aria-labelledby="options-title">
   <div class="heading">
     <h2 id="options-title">Settings</h2>
-    <button id="close-options" class="icon" type="button" aria-label="Close settings"
+    <button id="close-options" type="button" aria-label="Close settings"
             popovertarget="options-menu" popovertargetaction="hide">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <use href="#failed"/>
       </svg>
     </button>
   </div>
+  <button id="rescan" class="primary" type="button"
+          popovertarget="options-menu" popovertargetaction="hide">Rescan Page
+  </button>
   <label>
     <span>Batch Mode<small id="batch-description">Review your picks before downloading.</small></span>
     <input id="advanced-mode" class="switch" type="checkbox" role="switch" disabled=""
@@ -168,12 +162,12 @@
   <div class="about">
     <span id="version"></span>
     <a id="privacy" href="privacy.html" target="_blank" rel="noopener noreferrer"
-       aria-label="Private by design, privacy policy (opens in a new tab)" title="Privacy Policy (opens in a new tab)">
+       aria-label="Private by Design, privacy policy (opens in a new tab)" title="Privacy Policy (opens in a new tab)">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="5" y="10" width="14" height="11" rx="2"/>
         <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1"/>
       </svg>
-      Private by design
+      Private by Design
     </a>
   </div>
 </section>
@@ -188,15 +182,16 @@
   </div>
   <progress id="progress" aria-label="Finished images" max="1" value="0"></progress>
   <p id="statistics" role="status"></p>
-  <button id="cancel" type="button" autofocus>Cancel</button>
+  <button id="cancel" class="secondary" type="button" autofocus>Cancel</button>
 </dialog>
 <dialog class="confirmation" id="confirm-on-demand" aria-labelledby="on-demand-title"
         aria-describedby="on-demand-message">
-  <h2 id="on-demand-title">Turn off Batch Mode?</h2>
-  <p id="on-demand-message">This will deselect all selected images</p>
+  <h2 id="on-demand-title" tabindex="-1" autofocus>Turn off Batch Mode?</h2>
+  <p id="on-demand-message"></p>
   <form method="dialog">
-    <button type="submit" value="cancel" autofocus>Cancel</button>
-    <button type="submit" value="continue">Continue</button>
+    <button id="download-selected" class="primary" type="submit" value="download">Download</button>
+    <button class="primary" type="submit" value="discard">Discard</button>
+    <button class="secondary" type="submit" value="cancel">Cancel</button>
   </form>
 </dialog>
 <dialog class="confirmation" id="confirm-duplicates" aria-labelledby="duplicate-title"
@@ -204,8 +199,8 @@
   <h2 id="duplicate-title">Download again?</h2>
   <p id="duplicate-message"></p>
   <form method="dialog">
-    <button id="skip-duplicates" type="submit" value="cancel" autofocus>Cancel</button>
-    <button type="submit" value="continue">Download again</button>
+    <button id="skip-duplicates" class="secondary" type="submit" value="cancel" autofocus>Cancel</button>
+    <button class="primary" type="submit" value="continue">Download again</button>
   </form>
 </dialog>
 </body>

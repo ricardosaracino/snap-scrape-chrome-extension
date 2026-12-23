@@ -483,6 +483,7 @@ describe('X and Twitter', () => {
       expect(feed.feedPosition!()).toEqual({ from: '41', to: '44', progress: 0.2 });
       document.body.insertAdjacentHTML('beforeend', '<div role="dialog"></div>');
       expect(feed.feedPosition!()).toBeUndefined();
+      expect(feed.feedPosition!(true)).toBeUndefined();
       document.querySelector('[role="dialog"]')!.remove();
       vi.stubGlobal('scrollY', 0);
       expect(feed.feedPosition!()).toEqual({ from: '41', to: '41', progress: 0 });
@@ -517,6 +518,10 @@ describe('X and Twitter', () => {
       vi.runAllTimers();
       expect(window.scrollY).toBeGreaterThan(250);
       expect(feed.feedPosition!()).toBeUndefined();
+      // Reopening must read this same offset even when the previous panel set it.
+      const top = window.scrollY;
+      expect(feed.feedPosition!(true)).toEqual({ from: '41', to: '41', progress: 0 });
+      expect(window.scrollY).toBe(top);
     } finally {
       vi.unstubAllGlobals();
       vi.useRealTimers();

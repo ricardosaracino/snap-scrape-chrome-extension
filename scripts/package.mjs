@@ -5,9 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
-import { outputs } from './build.mjs';
-
-const manifest = JSON.parse(await readFile('dist/manifest.json', 'utf8'));
+import { manifest, outputs } from './build.mjs';
 
 const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 
@@ -26,18 +24,7 @@ assert.ok(manifest.icons[128]);
 
 const files = {};
 
-const paths = new Set([
-  ...outputs,
-  'manifest.json',
-  'panel.html',
-  'privacy.html',
-  'LICENSE.txt',
-  'Open-Sans-LICENSE.txt',
-  ...Object.values(manifest.icons),
-  ...Object.values(manifest.action.default_icon),
-]);
-
-for (const path of [...paths].sort()) {
+for (const path of outputs.toSorted()) {
   assert.match(path, /^(?:[\w-]+\/)*[\w-]+\.(?:json|html|css|js|txt|woff2|png)$/);
   files[path] = await readFile(join('dist', path));
 }
@@ -61,8 +48,10 @@ function checkPng(file, width, height, channels) {
   assert.equal(file[25], channels);
 }
 
-for (const [size, path] of Object.entries(manifest.icons)) {
-  checkPng(files[path], Number(size), Number(size), 6);
+for (const icons of [manifest.icons, manifest.action.default_icon]) {
+  for (const [size, path] of Object.entries(icons)) {
+    checkPng(files[path], Number(size), Number(size), 6);
+  }
 }
 
 assert.deepEqual(files[manifest.icons[128]], await readFile('assets/store/icon-128.png'));
@@ -137,4 +126,4 @@ await writeFile('release/privacy.html', policy);
 
 await writeFile(archive, zip);
 
-console.log(`${archive} (${paths.size} files, ${zip.length} bytes)\nSHA-256 ${digest}`);
+console.log(`${archive} (${outputs.length} files, ${zip.length} bytes)\nSHA-256 ${digest}`);

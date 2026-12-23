@@ -14,7 +14,7 @@ The release command checks lint and formatting, runs unit tests, validates the l
 
 | Dashboard field             | Value                                                                                                                             |
 |-----------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
-| Package                     | `release/snap-scrape-chrome-extension-0.2.1.zip`                                                                                  |
+| Package                     | `release/snap-scrape-chrome-extension-0.2.2.zip`                                                                                  |
 | Name                        | Snap Scrape                                                                                                                       |
 | Language                    | English                                                                                                                           |
 | Suggested category          | [Productivity → Tools](https://chromewebstore.google.com/category/extensions/productivity/tools)                                  |
@@ -101,14 +101,15 @@ Review the current checkbox definitions and certify the declarations as the publ
 No Snap Scrape account, payment or credentials are needed. Use a normal web page with several HTTPS images you have permission to save. Choose images at least 500 pixels wide and tall, or turn off **Ignore small images** in Settings.
 
 1. Open **Snap Scrape** from the toolbar. Leave **Batch Mode** off. Click one thumbnail and wait for the **✓ Saved** badge.
-2. Widen the panel. Hold **Ctrl** and scroll over the grid, down to zoom out and up to zoom in. Once a thumbnail fills the width, narrow the panel and use **Shift + scroll** to move left or right. Press **Ctrl + 0** in the panel to reset to 100%. Click **Refresh** to rescan the page.
-3. Open **Settings** with the three dots at the top right, turn on **Batch Mode** and close Settings. Select two more images. The count at the bottom left changes, and the files wait for you to click **Download**.
-4. Open **Settings** with the three dots at the top right. Enable **Sequential download** and **Folder per handle**, then close Settings. Click **Download** at the lower right. Check the **✓ Saved** badges and the author folder in Chrome’s downloads. Each filename includes a 15-digit local timestamp (`yyMMddHHmmssfff`).
+2. Widen the panel. Hold **Ctrl** and scroll over the grid, down to zoom out and up to zoom in. Once a thumbnail fills the width, narrow the panel and use **Shift + scroll** to move left or right. Press **Ctrl + 0** in the panel to reset to 100%. Choose **Settings → Rescan Page** and check that the menu closes and the gallery keeps your place.
+3. Open **Settings** with the three horizontal lines at the top right, turn on **Batch Mode** and close Settings. Select two more images. The count at the bottom left changes, and the files wait for you to click **Download**.
+4. Open **Settings** again. Enable **Sequential download** and **Folder per handle**, then close Settings. Click **Download** at the lower right. Check the **✓ Saved** badges and the author folder in Chrome’s downloads. Each filename includes a 15-digit local timestamp (`yyMMddHHmmssfff`).
 5. Check that the selected count drops to zero and the pink outlines disappear. Select those two images again and click **Download**. In **Download again?**, choose **Skip duplicates**. The images should deselect and keep their saved badges, with no new files in Chrome’s downloads. If the site rotates signed URLs, use a page with stable image links for this check.
-6. Close and reopen the panel in the same tab. The saved badges should still be there with zero images selected. Open **Settings** and click **Private by design** to open the offline privacy policy.
-7. Restart Chrome and open Snap Scrape again. **Ignore small images** and **Ignore GIFs** should be on. Batch Mode and the other settings should be off.
+6. Close and reopen the panel in the same tab. The saved badges should still be there with zero images selected. Open **Settings** and click **Private by Design** to open the offline privacy policy.
+7. Check that **Sync settings** is on by default and change the zoom. Open Snap Scrape in another tab and check that Batch Mode, download settings and zoom carry over. Click the highlighted circular arrows to turn sync off and verify that a new panel starts with the original defaults while the first two tabs keep their choices.
+8. Restart Chrome and open Snap Scrape again. **Sync settings**, **Ignore small images**, **Ignore GIFs** and **Scroll sync** should be on. Batch Mode and the other settings should be off.
 
-To check the optional X controls, open a timeline or Media grid in a new tab. Verify that the panel and feed scroll independently. Click the paired arrows to enable **Scroll sync**. Scroll the feed and check that the gallery follows the photos in view. Scroll the panel to move the feed, then pause over a thumbnail to reveal its post. Turn off **Scroll sync**. Click **Open on X** (↗) on two different posts in turn. The second photo should replace the first. Click **×** on the active thumbnail to return to the feed. The gallery should keep its selection and scroll position, with no new download.
+To check the optional X controls, open a timeline or Media grid in a new tab. Scroll the feed and check that the gallery follows the photos in view. Scroll the panel to move the feed, then pause over a thumbnail to reveal its post. Click the paired arrows to turn off **Scroll sync** and verify that the panel and feed scroll independently. Click **Open on X** (↗) on two different posts in turn. The second photo should replace the first. Click **×** on the active thumbnail to return to the feed. The gallery should keep its selection and scroll position, with no new download.
 
 ## Before submitting
 

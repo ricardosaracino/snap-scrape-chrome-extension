@@ -75,16 +75,18 @@ async function capture(context) {
   // Include the 320 px photos in the sample albums.
   await until(() => panel.inspect('!!document.querySelector("#ignore-small:enabled:checked")'),
     'default size filter');
+  await until(() => panel.inspect(`!!document.querySelector('#sync-settings:enabled[aria-pressed="true"]')`),
+    'settings sync enabled by default');
   // Fit all five columns of the sample albums at 128 px.
   await panel.click('#smaller');
   await panel.toggleOptions('#ignore-small');
   await panel.count(0, total);
   await until(() => panel.inspect(`getComputedStyle(document.querySelector('#loading')).display === 'none' &&
     document.querySelectorAll('.tile').length === ${total} &&
+    document.querySelector('.tiles')?.children.length === 5 &&
     document.querySelectorAll('.post').length === 2 &&
-    [...document.images].every(img => img.complete && img.naturalWidth > 0)`), 'album previews');
+    [...document.images].every(img => img.complete && img.naturalWidth > 0)`), 'five-column album previews');
   await panel.inspect('document.fonts.ready.then(() => true)');
-  assert.equal(await panel.inspect('document.querySelector(".tiles").children.length'), 5);
 
   async function snapshot(name) {
     const path = resolve(out, name + '.png');

@@ -11,7 +11,6 @@ import {
   type Resolution,
   type ScrollAnchor,
   type Source,
-  type VerifiedSelection,
 } from './model';
 
 interface Session {
@@ -56,11 +55,11 @@ function install() {
         .querySelector('input[type="password"]:not([hidden]),form[action*="login"]')
         ?.getClientRects().length
     ) {
-      return 'Sign in on the page, then refresh.';
+      return 'Sign in on the page, then choose Settings → Rescan Page.';
     }
 
     if (/^(Just a moment|Access denied|Verify you are human)/i.test(document.title)) {
-      return 'Complete the site’s access check on the page, then refresh.';
+      return 'Complete the site’s access check, then choose Settings → Rescan Page.';
     }
 
     return adapter.notice?.();
@@ -80,17 +79,20 @@ function install() {
       scrollSync = undefined;
     } else if (!scrollSync && adapter.scrollFeed) {
       scrollSync = new AbortController();
-      window.addEventListener('scroll', syncGallery, { passive: true, signal: scrollSync.signal });
+      window.addEventListener('scroll', () => syncGallery(), {
+        passive: true,
+        signal: scrollSync.signal,
+      });
     }
   }
 
-  function syncGallery() {
+  function syncGallery(initial = false) {
 
     if (!panels.size || document.hidden || activePhoto || location.href !== source.url) {
       return;
     }
 
-    const position = adapter.feedPosition?.();
+    const position = adapter.feedPosition?.(initial);
 
     if (position && !blocked()) {
       publish({ type: 'feedPosition', position });
@@ -133,9 +135,18 @@ function install() {
       }
     }
 
-    const mounted = Array.from(anchors, ([id, ref]) => ({ id, element: ref.deref() })).filter(
-      (pair): pair is { id: string; element: Element } => !!pair.element?.isConnected,
-    );
+    const mounted: { id: string; element: Element }[] = [];
+
+    for (const [id, ref] of anchors) {
+      const element = ref.deref();
+
+      if (element?.isConnected) {
+        mounted.push({ id, element });
+      } else {
+        // Virtual feeds remount these posts later. The gallery retains their order.
+        anchors.delete(id);
+      }
+    }
 
     mounted.sort((a, b) => {
 
@@ -155,13 +166,7 @@ function install() {
     });
 
     const changed = gallery.merge(
-      posts.map(({ id, title, permalink, author, images }) => ({
-        id,
-        title,
-        permalink,
-        author,
-        images,
-      })),
+      posts,
       mounted.map(({ id }) => id),
     );
 
@@ -459,34 +464,18 @@ function install() {
       case 'verify': {
         navigate();
 
-        const valid =
-          source.revision === request.source.revision &&
-          source.session === request.source.session &&
-          request.keys.every((key) => gallery.items.has(key));
-
-        if (!valid) {
+        if (
+          source.revision !== request.source.revision ||
+          source.session !== request.source.session
+        ) {
           reply(null);
 
           break;
         }
 
-        const selection: VerifiedSelection = { source, saved: [], links: [] };
+        const selection = gallery.verify(request.keys);
 
-        // Check only the requested images, including rows outside the panel's viewport.
-        // Multiple possible originals still need the adapter's live resolution.
-        if (request.keys.length > 1) {
-          for (const key of request.keys) {
-            const item = gallery.items.get(key)!;
-
-            if (item.result === 'saved') {
-              selection.saved.push(key);
-            } else if (!item.previewOnly && item.candidates?.length === 1) {
-              selection.links.push([key, item.candidates[0]]);
-            }
-          }
-        }
-
-        reply(selection);
+        reply(selection && { source, ...selection });
 
         break;
       }
@@ -572,6 +561,10 @@ function install() {
         gallery.autoSelect = action.enabled;
       } else if (action.type === 'scrollSync') {
         setScrollSync(action.enabled);
+
+        if (scrollSync && action.align) {
+          syncGallery(true);
+        }
       } else if (action.type === 'select') {
         gallery.select(action);
       } else if (action.type === 'scroll') {

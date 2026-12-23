@@ -36,7 +36,8 @@ const minSize = 64;
 
 const heading = 34;
 
-const toolbarClearance = 48;
+// The floating toolbar starts 5px from the edge and is 40px tall.
+const toolbarClearance = 5 + 40 + gap;
 
 type PostRow = { top: number; group: Group; images?: never };
 
@@ -160,6 +161,8 @@ export class Grid {
 
   private lastScrollTop = 0;
 
+  private syncedPosition?: FeedPosition;
+
   private downloading = false;
 
   private rows: Row[] = [];
@@ -195,6 +198,8 @@ export class Grid {
 
   readonly counts = { selected: 0, saved: 0, failed: 0 };
 
+  selectNewOnLoad = false;
+
   private frame = 0;
 
   constructor(
@@ -207,9 +212,7 @@ export class Grid {
 
       this.hideToast();
 
-      this.data.autoSelect = this.autoSelect.checked;
-
-      this.send({ type: 'autoSelect', enabled: this.data.autoSelect });
+      this.setAutoSelect(this.autoSelect.checked);
     };
 
     this.canvas.addEventListener('load', this.updateLoading, true);
@@ -250,15 +253,14 @@ export class Grid {
 
     this.viewport.addEventListener('scroll', () => {
 
-      const top = this.viewport.scrollTop;
-
-      const delta = top - this.lastScrollTop;
+      const delta = this.scrollDelta;
 
       if (delta) {
+        this.syncedPosition = undefined;
         window.clearTimeout(this.syncTimer);
       }
 
-      this.lastScrollTop = top;
+      this.lastScrollTop = this.viewport.scrollTop;
 
       const anchor = this.anchor();
 
@@ -295,6 +297,13 @@ export class Grid {
     return this.size + gap;
   }
 
+  private setAutoSelect(enabled: boolean) {
+
+    this.data.autoSelect = enabled;
+
+    this.send({ type: 'autoSelect', enabled });
+  }
+
   private get syncActive() {
 
     return !this.scrollSync.hidden && this.scrollSync.ariaPressed === 'true';
@@ -314,15 +323,16 @@ export class Grid {
     this.updateMessage();
   }
 
-  private updateScrollSync() {
+  private updateScrollSync(align = false) {
 
     window.clearTimeout(this.syncTimer);
 
+    this.syncedPosition = undefined;
     this.nextFeedScroll = 0;
 
     this.scrollSync.hidden = !this.canScrollFeed || !!this.activePhoto || this.scanning;
 
-    this.send({ type: 'scrollSync', enabled: this.syncActive });
+    this.send({ type: 'scrollSync', enabled: this.syncActive, align });
   }
 
   private rowPosition(top: number, column: number): FeedPosition | undefined {
@@ -371,24 +381,33 @@ export class Grid {
     return { top, bottom, shift: delta / Math.max(1, Math.min(span, remaining)) };
   }
 
+  private get scrollDelta() {
+
+    const delta = this.viewport.scrollTop - this.lastScrollTop;
+
+    // Chrome clamps scrollTop when the panel grows taller during opening.
+    return delta < 0 && this.nearEnd() ? 0 : delta;
+  }
+
   followFeed(position: FeedPosition) {
 
-    if (!this.canFollow || this.viewport.scrollTop !== this.lastScrollTop) {
+    if (!this.canFollow || this.scrollDelta) {
       return;
     }
 
     window.clearTimeout(this.syncTimer);
 
-    const top = feedOffset(position, this.postTops);
-
-    if (top !== undefined) {
-      this.setScrollTop(top - (this.viewport.clientHeight - this.size) / 2);
-    }
+    this.syncedPosition = position;
+    this.restoreScroll();
   }
 
-  private setScrollTop(top: number) {
+  private restoreScroll(fallback = this.viewport.scrollTop) {
 
-    this.viewport.scrollTop = top;
+    // Keep the post centered as Chrome restores the panel's width and height.
+    const top = this.syncedPosition && feedOffset(this.syncedPosition, this.postTops);
+
+    this.viewport.scrollTop =
+      top === undefined ? fallback : top - (this.viewport.clientHeight - this.size) / 2;
 
     // Save the clamped offset so the scroll event records the anchor without moving X again.
     this.lastScrollTop = this.viewport.scrollTop;
@@ -414,6 +433,7 @@ export class Grid {
       const key = this.canvas.querySelector<HTMLElement>(selector)?.dataset.key;
 
       if (key) {
+        this.syncedPosition = undefined;
         this.send({ type: 'syncPhoto', key });
       }
     }, 100);
@@ -439,6 +459,7 @@ export class Grid {
     if (now >= this.nextFeedScroll) {
       // Give the page time to render and the scanner time to collect each screen of posts.
       this.nextFeedScroll = now + 180;
+      this.syncedPosition = undefined;
       this.send({ type: 'scrollFeed', lastPost: this.visible.at(-1)?.post });
     }
   }
@@ -586,25 +607,27 @@ export class Grid {
       this.columns = columns;
       this.layout();
     } else {
+      if (this.syncedPosition && !this.scrollDelta) {
+        this.restoreScroll();
+      }
+
       this.render();
     }
   }
 
-  hasManualSelection() {
+  manualSelectionCounts() {
 
-    if (this.counts.selected > this.lockedCount) {
-      return true;
-    }
+    let hidden = 0;
 
     if (this.filtering) {
       for (const item of this.data.items.values()) {
-        if (item.selected && !this.locked(item)) {
-          return true;
+        if (item.selected && this.hidden(item) && !this.locked(item)) {
+          hidden++;
         }
       }
     }
 
-    return false;
+    return { visible: this.counts.selected - this.lockedCount, hidden };
   }
 
   clearManualSelection() {
@@ -622,8 +645,7 @@ export class Grid {
 
     this.autoSelect.disabled = enabled || this.scanning;
 
-    this.recount();
-    this.update();
+    this.refreshSelection();
   }
 
   private locked(item: Item) {
@@ -631,9 +653,9 @@ export class Grid {
     return item.result === 'downloading' || this.pending.has(item.key);
   }
 
-  private isSelected(item: Item, locked = this.locked(item)) {
+  private picked(item: Item) {
 
-    return locked || (this.picks?.has(item.key) ?? item.selected);
+    return this.picks?.has(item.key) ?? item.selected;
   }
 
   downloadKeys(retry: boolean) {
@@ -641,7 +663,7 @@ export class Grid {
     const keys: string[] = [];
 
     for (const item of this.visible) {
-      if (!this.locked(item) && (retry ? item.result === 'failed' : this.isSelected(item))) {
+      if (!this.locked(item) && (retry ? item.result === 'failed' : this.picked(item))) {
         keys.push(item.key);
       }
     }
@@ -696,6 +718,7 @@ export class Grid {
 
     this.scanning = scanning;
     this.canScrollFeed = false;
+    this.syncedPosition = undefined;
 
     this.scrollSync.hidden = true;
 
@@ -719,6 +742,11 @@ export class Grid {
       this.scanning = false;
       this.data = new Gallery();
       this.data.autoSelect = update.autoSelect;
+
+      if (this.selectNewOnLoad) {
+        this.selectNewOnLoad = false;
+        this.setAutoSelect(true);
+      }
     }
 
     if (newFeed) {
@@ -739,7 +767,7 @@ export class Grid {
     ) {
       this.canScrollFeed = update.canScrollFeed;
       this.activePhoto = update.activePhoto;
-      this.updateScrollSync();
+      this.updateScrollSync(newFeed);
     }
 
     this.autoSelect.disabled = !!this.picks;
@@ -814,7 +842,7 @@ export class Grid {
 
     const locked = this.locked(item);
 
-    const delta = Number(this.isSelected(item, locked)) - Number(selectedBefore);
+    const delta = Number(locked || this.picked(item)) - Number(selectedBefore);
 
     this.lockedCount += Number(locked) - Number(wasLocked);
 
@@ -888,7 +916,7 @@ export class Grid {
         this.select({
           type: 'select',
           keys: range.map(({ key }) => key),
-          selected: this.isSelected(this.visible[start]),
+          selected: this.pressed(this.visible[start]),
         });
 
         return;
@@ -896,7 +924,7 @@ export class Grid {
     }
 
     this.selectionAnchor = item.key;
-    this.select({ type: 'select', keys: [item.key], selected: !this.isSelected(item) });
+    this.select({ type: 'select', keys: [item.key], selected: !this.picked(item) });
   }
 
   private previewBox(box: DOMRect, mode: DragMode) {
@@ -947,7 +975,7 @@ export class Grid {
 
         hits.add(item.key);
 
-        if (mode === 'replace' || !this.isSelected(item)) {
+        if (mode === 'replace' || !this.picked(item)) {
           count++;
         } else if (mode === 'toggle') {
           count--;
@@ -965,9 +993,11 @@ export class Grid {
     this.update();
   }
 
-  private pressed(item: Item, preview = this.preview, locked = this.locked(item)) {
+  private pressed(item: Item, locked = this.locked(item)) {
 
-    const selected = this.isSelected(item, locked);
+    const preview = this.preview;
+
+    const selected = locked || this.picked(item);
 
     if (!preview || locked) {
       return selected;
@@ -987,8 +1017,7 @@ export class Grid {
     this.preview = undefined;
 
     if (!commit || !preview) {
-      this.recount();
-      this.update();
+      this.refreshSelection();
 
       return;
     }
@@ -999,24 +1028,41 @@ export class Grid {
 
     const removed: string[] = [];
 
-    for (const item of this.visible) {
-      const selected = this.pressed(item, preview);
+    // Only a replacement can deselect images outside the box.
+    if (preview.mode === 'replace' && preview.initialCount > this.lockedCount) {
+      for (const item of this.visible) {
+        if (this.picked(item) && !this.locked(item) && !preview.hits.has(item.key)) {
+          removed.push(item.key);
+        }
+      }
+    }
 
-      if (selected !== this.isSelected(item)) {
-        (selected ? added : removed).push(item.key);
+    for (const key of preview.hits) {
+      if (!this.picked(this.data.items.get(key)!)) {
+        added.push(key);
+      } else if (preview.mode === 'toggle') {
+        removed.push(key);
       }
     }
 
     if (removed.length) {
-      this.select({ type: 'select', selected: false, keys: removed });
+      this.applySelection({ type: 'select', selected: false, keys: removed });
     }
 
     if (added.length) {
-      this.select({ type: 'select', selected: true, keys: added });
+      this.applySelection({ type: 'select', selected: true, keys: added });
     }
+
+    this.refreshSelection();
   }
 
   private select(action: Selection) {
+
+    this.applySelection(action);
+    this.refreshSelection();
+  }
+
+  private applySelection(action: Selection) {
 
     if (!action.keys) {
       this.selectionAnchor = undefined;
@@ -1060,6 +1106,9 @@ export class Grid {
       this.data.select(action);
       this.send(action);
     }
+  }
+
+  private refreshSelection() {
 
     this.recount();
     this.update();
@@ -1084,7 +1133,7 @@ export class Grid {
       const locked = this.locked(item);
 
       this.lockedCount += Number(locked);
-      this.counts.selected += Number(this.isSelected(item, locked));
+      this.counts.selected += Number(locked || this.picked(item));
       this.countResult(item.result, 1);
     }
 
@@ -1136,33 +1185,35 @@ export class Grid {
 
     this.postTops.clear();
 
-    // Keep the first row's result badges clear of the floating toolbar.
-    let top = this.canOpenPhoto ? toolbarClearance : 0;
+    // Headings share the toolbar's space. Every image row includes a trailing gap.
+    let top = toolbarClearance - (this.grouped ? heading : 0);
     let restore = reset ? 0 : this.viewport.scrollTop;
 
     for (const id of this.data.order) {
-      const original = this.data.groups.get(id)!;
+      const group = this.data.groups.get(id)!;
 
-      const group = this.filtering
-        ? { ...original, images: original.images.filter((item) => !this.hidden(item)) }
-        : original;
+      const start = this.visible.length;
 
-      if (!group.images.length) {
-        continue;
-      }
-
-      const post = this.grouped ? { top, group } : undefined;
-
-      if (post) {
-        if (anchor?.post === id && !key) {
-          restore = top + anchor.offset;
-        }
-
-        this.rows.push(post);
-        top += heading;
-      }
+      let post: PostRow | undefined;
 
       for (const item of group.images) {
+        if (this.hidden(item)) {
+          continue;
+        }
+
+        // Only headings need a list of visible images for their checkboxes.
+        if (this.grouped && !post) {
+          if (anchor?.post === id && !key) {
+            restore = top + anchor.offset;
+          }
+
+          post = { top, group: { ...group, images: [] } };
+          this.rows.push(post);
+          top += heading;
+        }
+
+        post?.group.images.push(item);
+
         let row = this.rows.at(-1);
 
         if (!row?.images || row.images.length === this.columns) {
@@ -1175,7 +1226,7 @@ export class Grid {
           restore = row.top + Math.min(anchor.offset, this.step - 1);
         }
 
-        if (this.canScrollFeed && item === group.images[0]) {
+        if (this.canScrollFeed && this.visible.length === start) {
           this.postTops.set(id, row.top);
         }
 
@@ -1192,9 +1243,9 @@ export class Grid {
 
     this.canvas.style.height = top + 'px';
 
-    this.setScrollTop(restore);
-
     this.canvas.replaceChildren();
+
+    this.restoreScroll(restore);
 
     this.mounted.clear();
 
@@ -1217,9 +1268,9 @@ export class Grid {
     if (this.notice) {
       this.message.textContent = this.notice;
     } else if (!this.data.items.size) {
-      this.message.textContent = this.syncActive
-        ? 'No accessible images yet. Scroll down here to load more posts or refresh.'
-        : 'No accessible images yet. Scroll the page or refresh.';
+      const scroll = this.syncActive ? 'Scroll down here to load more posts' : 'Scroll the page';
+
+      this.message.textContent = `No accessible images yet. ${scroll} or try Settings → Rescan Page.`;
     } else if (this.visible.length) {
       this.message.textContent = '';
     } else if (this.ignoreGifs && Array.from(this.data.items.values()).some((item) => item.isGif)) {
@@ -1350,8 +1401,7 @@ export class Grid {
       }
     }
 
-    this.recount();
-    this.update();
+    this.refreshSelection();
   }
 
   setDownloading(active: boolean) {
@@ -1362,7 +1412,8 @@ export class Grid {
       this.updateLoading();
 
       if (!active && this.pending.size) {
-        this.setPending([...this.pending], false);
+        this.pending.clear();
+        this.refreshSelection();
       }
     }
   }
@@ -1407,7 +1458,7 @@ export class Grid {
       this.select({
         type: 'select',
         post: group.id,
-        selected: !group.images.some((image) => !this.locked(image) && this.isSelected(image)),
+        selected: !group.images.some((image) => !this.locked(image) && this.picked(image)),
       });
     });
 
@@ -1541,7 +1592,7 @@ export class Grid {
           status(tile, item, locked);
         }
 
-        const selected = String(this.pressed(item, this.preview, locked));
+        const selected = String(this.pressed(item, locked));
 
         if (tile.ariaPressed !== selected) {
           tile.ariaPressed = selected;

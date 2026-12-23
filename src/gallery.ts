@@ -1,6 +1,8 @@
 import {
+  itemKey,
   parseImageUrl,
   urlFormat,
+  type DuplicateCheck,
   type Group,
   type Item,
   type Post,
@@ -22,8 +24,9 @@ export class Gallery {
 
     const changed = new Set<Group>();
 
-    for (const { images, ...meta } of posts) {
-      if (!meta.id) {
+    // DOM anchors and adapter links stay on the page, outside the gallery.
+    for (const { id, title, author, images } of posts) {
+      if (!id) {
         continue;
       }
 
@@ -42,19 +45,20 @@ export class Gallery {
 
         // An empty or invalid scan must not replace a valid post's metadata.
         if (!group) {
-          group = this.groups.get(meta.id);
+          group = this.groups.get(id);
 
           if (group) {
-            Object.assign(group, meta);
+            group.title = title;
+            group.author = author;
           } else {
-            group = { ...meta, images: [] };
-            this.groups.set(meta.id, group);
+            group = { id, title, author, images: [] };
+            this.groups.set(id, group);
           }
 
           changed.add(group);
         }
 
-        const key = JSON.stringify([meta.id, media.id]);
+        const key = itemKey(id, media.id);
 
         const item = this.items.get(key);
 
@@ -66,7 +70,7 @@ export class Gallery {
         if (item) {
           Object.assign(item, media, { isGif });
         } else {
-          const next = { ...media, key, post: meta.id, selected: this.autoSelect, isGif };
+          const next = { ...media, key, post: id, selected: this.autoSelect, isGif };
 
           this.items.set(key, next);
           group.images.push(next);
@@ -119,6 +123,30 @@ export class Gallery {
     this.order = order.concat(visible.slice(index));
 
     return [...changed];
+  }
+
+  verify(keys: string[]): DuplicateCheck | null {
+
+    const check: DuplicateCheck = { saved: [], links: [] };
+
+    for (const key of keys) {
+      const item = this.items.get(key);
+
+      if (!item) {
+        return null;
+      }
+
+      // Single clicks and ambiguous originals go through live resolution.
+      if (keys.length > 1) {
+        if (item.result === 'saved') {
+          check.saved.push(key);
+        } else if (!item.previewOnly && item.candidates?.length === 1) {
+          check.links.push([key, item.candidates[0]]);
+        }
+      }
+    }
+
+    return check;
   }
 
   select({ selected, post, keys }: Selection) {

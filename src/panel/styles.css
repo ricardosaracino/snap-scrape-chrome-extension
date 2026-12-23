@@ -1,9 +1,34 @@
 @import './base.css';
 
+/* Chrome sets its own body font on extension pages. */
+body,
+input {
+  font: inherit;
+}
+
 body {
   --gallery-border: 1px solid rgb(255 255 255 / 13%);
   height: 100dvh;
   overflow: hidden;
+}
+
+/* Cover the scrolling images and scrollbar, leaving the controls above the shadows. */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  inset-inline: 0;
+  z-index: 1;
+  box-shadow: 0 0 24px 12px rgb(0 0 0 / 80%);
+  pointer-events: none;
+}
+
+body::before {
+  top: 0;
+}
+
+body::after {
+  bottom: 0;
 }
 
 h2 {
@@ -26,7 +51,7 @@ h2 {
 .download-controls {
   position: sticky;
   left: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   justify-content: flex-end;
   padding-inline: 14px 24px;
@@ -41,8 +66,9 @@ h2 {
 }
 
 .actions {
+  --button-gap: 6px;
   flex: none;
-  gap: 4px;
+  gap: var(--button-gap);
   padding: 4px 8px;
   color: var(--primary);
 }
@@ -76,17 +102,10 @@ h2 {
 
 #sticky-post label,
 .actions,
-#summary,
-#retry {
+#summary {
   background: rgb(0 0 0 / 85%);
   backdrop-filter: blur(12px);
   box-shadow: 0 2px 6px #0004;
-}
-
-#sticky-post label,
-.actions,
-#summary,
-.download-actions button {
   border: var(--gallery-border);
   border-radius: 999px;
 }
@@ -107,11 +126,9 @@ h2 {
   height: 22px;
 }
 
-.divider {
-  flex: none;
-  width: 1px;
-  height: 18px;
-  background: #73737a;
+.thumbnail-size,
+.tools {
+  margin-inline-end: var(--button-gap);
 }
 
 button {
@@ -122,6 +139,8 @@ button {
   background: transparent;
   color: inherit;
   font: inherit;
+  font-size: 15px;
+  font-weight: 600;
   padding: 5px;
   cursor: pointer;
   border-radius: 6px;
@@ -136,6 +155,28 @@ button {
 
 button:not(.tile):hover:enabled {
   background: var(--surface);
+}
+
+button.primary,
+button.secondary {
+  min-height: 42px;
+  padding-inline: 14px;
+  border-radius: 8px;
+}
+
+button.primary {
+  background: var(--primary);
+  color: #000;
+}
+
+button.primary:hover:enabled {
+  background: color-mix(in srgb, var(--primary) 90%, white);
+}
+
+button.secondary {
+  border: 1px solid #71717a;
+  background: var(--ink);
+  color: var(--text);
 }
 
 button:disabled {
@@ -173,23 +214,24 @@ svg {
 
 .thumbnail-size {
   display: flex;
+  gap: 2px;
 }
 
 #scroll-sync[hidden],
-#scroll-sync[aria-pressed='true'] .sync-off,
-#scroll-sync[aria-pressed='false'] .sync-on {
+.actions [aria-pressed='true'] .sync-off,
+.actions [aria-pressed='false'] .sync-on {
   display: none;
 }
 
-#scroll-sync[aria-pressed='true'] {
+.actions [aria-pressed='true'] {
   background: var(--fuchsia-950);
 }
 
-#scroll-sync[aria-pressed='false'] {
+.actions [aria-pressed='false'] {
   color: #bcbcc5;
 }
 
-#scroll-sync:hover {
+.actions button[aria-pressed]:hover:enabled {
   background: var(--fuchsia-900);
   color: var(--fuchsia-50);
 }
@@ -264,7 +306,7 @@ body:has(#options-menu:popover-open) #options {
 #loading {
   position: fixed;
   inset: 0 0 auto;
-  z-index: 2;
+  z-index: 3;
   pointer-events: none;
   height: 3px;
   overflow: hidden;
@@ -310,8 +352,26 @@ body:has(#options-menu:popover-open) #options {
   overflow: auto;
   overflow-anchor: none;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: var(--primary) var(--ink);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--primary) padding-box;
 }
 
 #viewport > * {
@@ -336,7 +396,7 @@ body:has(#options-menu:popover-open) #options {
   margin-right: auto;
   padding: 8px 13px;
   pointer-events: auto;
-  color: #d4d4d8;
+  color: var(--muted-text);
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -355,27 +415,6 @@ body:has(#options-menu:popover-open) #options {
 
 .download-actions button {
   pointer-events: auto;
-  height: 40px;
-}
-
-#download {
-  background: #000000cc;
-  color: var(--primary);
-  width: 156px;
-  gap: 5px;
-  padding: 5px 10px 5px 4px;
-  font-size: 18px;
-  font-weight: 700;
-}
-
-#download:hover:enabled {
-  background: #000;
-}
-
-#download svg {
-  width: 28px;
-  height: 28px;
-  stroke-width: 2.5;
 }
 
 #message {
@@ -460,9 +499,14 @@ body:has(#options-menu:popover-open) #options {
 .open-photo,
 .result {
   --inset: 8px;
+  --badge-size: clamp(12px, 10px + 1.5cqi, 14px);
   position: absolute;
   right: var(--inset);
-  font-size: clamp(12px, 10px + 1.5cqi, 14px);
+}
+
+.open-photo svg,
+.result {
+  font-size: var(--badge-size);
 }
 
 .open-photo svg,
@@ -473,7 +517,7 @@ body:has(#options-menu:popover-open) #options {
 
 .open-photo {
   bottom: var(--inset);
-  padding: 0.4em;
+  padding: calc(0.4 * var(--badge-size));
   background: #09090bdb;
   color: var(--text);
 }
@@ -545,10 +589,6 @@ body:has(#options-menu:popover-open) #options {
   object-fit: contain;
   display: block;
   color: transparent;
-}
-
-.tile[aria-pressed='false'] img {
-  opacity: 0.85;
 }
 
 #viewport input {
@@ -662,7 +702,7 @@ body:has(#options-menu:popover-open) #options {
   .open-photo,
   .result {
     --inset: 6px;
-    font-size: 10px;
+    --badge-size: 10px;
   }
 
   .saved,
@@ -690,7 +730,7 @@ body:has(#options-menu:popover-open) #options {
 #privacy {
   margin-left: auto;
   padding-block: 6px;
-  color: #d4d4d8;
+  color: var(--muted-text);
   font-size: 13px;
   font-weight: 400;
   text-wrap: balance;
@@ -749,44 +789,25 @@ body:has(#advanced-mode:not(:checked)) #download {
   pointer-events: none;
 }
 
-#retry,
-.confirmation [value='continue'] {
-  gap: 10px;
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.confirmation [value='continue'] {
-  height: 38px;
-  background: var(--primary);
-  color: var(--ink);
-  padding: 0 18px;
-}
-
-.confirmation [value='continue']:hover:enabled {
-  background: var(--primary-hover);
-}
-
-#retry {
-  padding-inline: 14px;
-  color: var(--primary);
-}
-
 dialog,
 #options-menu {
-  width: min(360px, calc(100% - 36px));
   background: var(--ink);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 22px;
   box-shadow: 0 20px 64px #0009;
+}
+
+dialog {
+  width: 480px;
+  max-width: calc(100% - 24px);
+  padding: 22px;
 }
 
 #options-menu {
   margin: 0;
   inset: calc(anchor(--options bottom, 40px) + 12px) 14px auto auto;
-  width: min(360px, calc(100% - 28px));
+  width: min(384px, calc(100% - 28px));
   max-height: calc(100dvh - 64px);
   overscroll-behavior: contain;
   padding: 8px;
@@ -795,13 +816,19 @@ dialog,
 }
 
 #options-menu .heading {
-  padding: 4px 10px 8px;
+  padding: 0 10px 4px;
+}
+
+#rescan {
+  display: flex;
+  width: calc(100% - 20px);
+  margin: 4px 10px;
 }
 
 #options-menu label {
   gap: 14px;
   justify-content: space-between;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border-radius: 8px;
   cursor: pointer;
 }
@@ -811,7 +838,7 @@ dialog,
   margin-top: 3px;
   font-size: 13px;
   font-weight: 400;
-  color: #d4d4d8;
+  color: var(--muted-text);
 }
 
 dialog::backdrop {
@@ -824,22 +851,33 @@ dialog::backdrop {
 
 .confirmation p {
   margin-top: 12px;
-  color: #d4d4d8;
+  color: var(--muted-text);
   text-wrap: balance;
 }
 
 .confirmation form {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: 10px;
   margin-top: 24px;
 }
 
-#confirm-duplicates button {
+.confirmation button {
   flex: auto;
-  font-size: 14px;
-  padding-inline: 12px;
+}
+
+/* Keep Download first in the tab order and let Cancel wrap below the two primary actions. */
+#confirm-on-demand form {
+  flex-direction: row-reverse;
+}
+
+#on-demand-title {
+  font-size: clamp(17px, 6vw, 21px);
+  outline: none;
+}
+
+#confirm-duplicates button {
+  flex-basis: 0;
 }
 
 progress {
@@ -863,7 +901,7 @@ progress::-webkit-progress-value {
 }
 
 #statistics {
-  color: #d4d4d8;
+  color: var(--muted-text);
   font-size: clamp(13px, 4vw, 15px);
   font-variant-numeric: tabular-nums;
 }
@@ -871,13 +909,6 @@ progress::-webkit-progress-value {
 #cancel {
   display: block;
   margin: 24px 0 0 auto;
-}
-
-#cancel,
-.confirmation [value='cancel'] {
-  border: 1px solid #71717a;
-  padding: 7px 20px;
-  font-weight: 600;
 }
 
 @media (max-width: 500px) {
@@ -897,7 +928,7 @@ progress::-webkit-progress-value {
   }
 
   .actions {
-    gap: 2px;
+    --button-gap: 4px;
     padding-inline: 6px;
   }
 }
@@ -910,18 +941,13 @@ progress::-webkit-progress-value {
   .gallery-controls button {
     padding-inline: 3px;
   }
-
-  #retry {
-    padding-inline: 12px;
-    font-size: 14px;
-  }
-
-  #retry svg {
-    display: none;
-  }
 }
 
 @media (max-width: 380px) {
+  dialog {
+    padding: 14px;
+  }
+
   #summary {
     padding-inline: 10px;
     font-size: 13px;
@@ -943,7 +969,7 @@ progress::-webkit-progress-value {
   }
 
   .actions {
-    gap: 1px;
+    --button-gap: 3px;
     padding-inline: 5px;
   }
 
@@ -962,6 +988,10 @@ progress::-webkit-progress-value {
 }
 
 @media (max-width: 340px) {
+  #confirm-duplicates button {
+    padding-inline: 4px;
+  }
+
   #viewport {
     --toolbar-gap: 9px;
   }
@@ -978,7 +1008,7 @@ progress::-webkit-progress-value {
   }
 
   .actions {
-    gap: 0;
+    --button-gap: 2px;
   }
 
   .actions svg {

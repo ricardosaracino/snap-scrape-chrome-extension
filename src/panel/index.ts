@@ -27,13 +27,15 @@ const dialog = document.querySelector<HTMLDialogElement>('#download-progress')!;
 
 const confirmation = document.querySelector<HTMLDialogElement>('#confirm-on-demand')!;
 
+const downloadSelected = button('download-selected');
+
+const selectionMessage = document.getElementById('on-demand-message')!;
+
 const duplicates = document.querySelector<HTMLDialogElement>('#confirm-duplicates')!;
 
 const progressTitle = document.getElementById('progress-title')!;
 
 const progress = document.querySelector('progress')!;
-
-const refresh = button('refresh');
 
 const selectAll = button('all');
 
@@ -90,6 +92,10 @@ function enable() {
 
   download.disabled = !advancedMode.checked || downloading || !selected || !port || !target;
 
+  if (confirmation.open) {
+    updateModePrompt();
+  }
+
   retry.hidden = !failed;
   retry.disabled = downloading || !failed || !port || !target;
 
@@ -113,9 +119,32 @@ function setAdvancedMode(enabled: boolean) {
   grid.onDemand(!enabled);
 }
 
+function updateModePrompt() {
+
+  const { visible, hidden } = grid.manualSelectionCounts();
+
+  downloadSelected.disabled = download.disabled || !visible;
+
+  if (!visible) {
+    selectionMessage.textContent =
+      'Your filters hide all selected images. Adjust your filters to download them.';
+  } else if (download.disabled) {
+    selectionMessage.textContent =
+      'Wait for the current downloads to finish or discard the remaining selection.';
+  } else if (hidden) {
+    selectionMessage.textContent = `Only ${numbers.format(visible)} of ${numbers.format(visible + hidden)} selected images match your filters. Discarding clears them all.`;
+  } else {
+    const label = visible === 1 ? 'image' : 'images';
+
+    selectionMessage.textContent = `${numbers.format(visible)} ${label} selected. Discard clears your selection without starting a download.`;
+  }
+
+  return visible + hidden > 0;
+}
+
 advancedMode.onchange = () => {
 
-  if (advancedMode.checked || !grid.hasManualSelection()) {
+  if (advancedMode.checked || !updateModePrompt()) {
     setAdvancedMode(advancedMode.checked);
 
     return;
@@ -136,11 +165,13 @@ advancedMode.onchange = () => {
 
     confirmation.onclose = null;
 
-    if (
-      confirmation.returnValue === 'continue' &&
-      !advancedMode.disabled &&
-      target?.source.revision === revision
-    ) {
+    if (advancedMode.disabled || target?.source.revision !== revision) {
+      return;
+    }
+
+    if (confirmation.returnValue === 'download') {
+      void startDownload(downloadSelected);
+    } else if (confirmation.returnValue === 'discard') {
       grid.clearManualSelection();
       setAdvancedMode(false);
     }
@@ -446,7 +477,7 @@ async function attach() {
         if (connected) {
           void attach();
         } else {
-          grid.clear('Could not connect to the page. Try Refresh.');
+          grid.clear('Could not connect to the page. Try Settings → Rescan Page.');
         }
       }
     });
@@ -468,7 +499,7 @@ selectAll.onclick = () => grid.selectAll(true);
 
 deselectAll.onclick = () => grid.selectAll(false);
 
-refresh.onclick = () => void attach();
+button('rescan').onclick = () => void attach();
 
 download.onclick = () => startDownload(download);
 
@@ -488,6 +519,8 @@ async function startDownload(action: HTMLButtonElement) {
     return;
   }
 
+  const { revision } = target.source;
+
   starting = true;
 
   enable();
@@ -501,7 +534,10 @@ async function startDownload(action: HTMLButtonElement) {
       ...options.read(),
     }).catch(() => false);
 
-    if (!started) {
+    if (started && action === downloadSelected && target?.source.revision === revision) {
+      // Keep unfinished selections in the gallery in case the user returns to Batch Mode.
+      setAdvancedMode(false);
+    } else if (!started) {
       await checkProgress();
 
       if (!batch) {
@@ -563,7 +599,7 @@ dialog.onclose = () => {
     void closeProgress();
   }
 
-  (download.disabled ? refresh : download).focus();
+  (download.disabled ? button('options') : download).focus({ preventScroll: true });
 };
 
 chrome.runtime.onMessage.addListener((event, sender) => {
