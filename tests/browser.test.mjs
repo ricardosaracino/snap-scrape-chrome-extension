@@ -1,6 +1,7 @@
 /* global chrome, document, history, indexedDB */
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -1384,6 +1385,14 @@ test(
       () => version?.runningStatus === 'running' && version,
       'worker registration',
     );
+    // Seed a prior save for the X grid fixture without downloading anything from X.
+    const savedPhoto = createHash('sha256')
+      .update('https://pbs.twimg.com/media/second?format=png&name=orig').digest('hex');
+    await worker.evaluate(async (hash) => {
+      const key = 'saved:' + hash.slice(0, 2);
+      const records = await chrome.storage.session.get(key);
+      await chrome.storage.session.set({ [key]: [hash, ...(records[key] ?? [])] });
+    }, savedPhoto);
     await lifecycle.send('ServiceWorker.stopWorker', { versionId: running.versionId });
     await until(() => version.runningStatus === 'stopped', 'suspended worker');
     panel = await open();
@@ -2300,6 +2309,11 @@ test(
     });
     await rescan(panel);
     await panel.count(3, 4);
+    await until(async () => await panel.summary() === '3 selected · 1 saved · 0 failed',
+      'the expanded X photo matches the saved original while preserving the selection');
+    assert.deepEqual(await panel.inspect(`Array.from(document.querySelectorAll('.tile:has(.saved) img'),
+      image => new URL(image.src).pathname)`), ['/media/second']);
+    await checkSavedBadge(panel, 8);
     assert.deepEqual(
       await panel.inspect('Array.from(document.images, image => new URL(image.src).pathname)'),
       ['/media/first', '/media/second', '/media/third', '/media/other'],
@@ -2533,6 +2547,13 @@ test(
     await until(async () => await otherPanel.summary() === '0 selected · 1 saved · 0 failed', 'default download');
     await otherPanel.count(0, 1);
     assert.equal(await otherPanel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed'), 'false');
+    await otherPanel.inspect('window.beforeReload = document.querySelector(".tile"); true');
+    await other.reload();
+    await until(() => otherPanel.inspect('!window.beforeReload.isConnected && !!document.querySelector(".tile:enabled .saved")'),
+      'the saved badge returns on a fresh gallery before another click');
+    await checkSavedBadge(otherPanel, 8);
+    await otherPanel.count(0, 1);
+    assert.equal(f.active.size, 0);
     for (const action of ['Cancel', 'Escape']) {
       await otherPanel.click('.tile');
       await duplicatePrompt(otherPanel, false);
@@ -2834,7 +2855,10 @@ test(
     await twinPanel.count(0, 28);
     assert.equal(await begin(twinPanel, stale), false);
     assert.equal(await scrollTop(twinPanel), 0);
-    assert.ok(await twinPanel.inspect('!document.querySelector(".saved")'));
+    await until(async () => await twinPanel.summary() === '0 selected · 1 saved · 0 failed',
+      'restore the completed file after reload and leave cancelled files unmarked');
+    assert.ok(await twinPanel.inspect('!!document.querySelector(".tile").querySelector(".saved")'));
+    await checkSavedBadge(twinPanel, 8);
     await panel.count(1, 28);
     t.diagnostic('Identical image URLs received unique names. Only the uncancelled tab saved a file.');
 
@@ -2861,6 +2885,7 @@ test(
     await until(() => f.active.has(101), 'new file starts only after the duplicate decision');
     await twinPanel.count(1, 28);
     assert.ok(await twinPanel.inspect('document.querySelector(".tile").ariaPressed === "false"'));
+    await checkSavedBadge(twinPanel, 8);
     assert.deepEqual(f.hits, [101]);
     await twinPanel.click('.tile');
     await downloadAgain(twinPanel);

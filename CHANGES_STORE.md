@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep the Saved badge and tint on recognized images after refreshing the page.
 - Hide selected and saved counts in the gallery. Show the failure count when you can retry a download.
 - Skip emoji images, including the large emoji sheet on X.
 

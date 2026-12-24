@@ -125,6 +125,24 @@ export class Gallery {
     return [...changed];
   }
 
+  // A history match isn't a new download completion. Preserve any selections made
+  // while the lookup was running, and give live transfers and failures priority.
+  restoreSaved(keys: string[]) {
+
+    const restored: Item[] = [];
+
+    for (const key of keys) {
+      const item = this.items.get(key);
+
+      if (item && !item.result && !item.previewOnly) {
+        item.result = 'saved';
+        restored.push(item);
+      }
+    }
+
+    return restored;
+  }
+
   verify(keys: string[]): DuplicateCheck | null {
 
     const check: DuplicateCheck = { saved: [], links: [] };

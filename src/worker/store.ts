@@ -1,5 +1,5 @@
 import { type DownloadOptions, type Mode, type Target } from '../model';
-import { freeze, isLive, pending, prefix, type Batch, type Entry } from './batch';
+import { fingerprint, freeze, isLive, pending, prefix, type Batch, type Entry } from './batch';
 
 interface SessionStorage {
   get(keys: string | string[]): Promise<Record<string, unknown>>;
@@ -52,7 +52,7 @@ export function openStores(session: SessionStorage) {
 
   // One writer owns all tabs. Allocate names in write order, even if two
   // tabs start the same author's files in the same millisecond.
-  let committed = session.get(historyKeys).then((records) => {
+  const loaded = session.get(historyKeys).then((records) => {
 
     for (const [key, hashes] of Object.entries(records)) {
       if (Array.isArray(hashes)) {
@@ -60,6 +60,13 @@ export function openStores(session: SessionStorage) {
       }
     }
   });
+
+  let committed = loaded;
+
+  function hasDownloaded(hash: string) {
+
+    return history.get(historyKey(hash))?.includes(hash) ?? false;
+  }
 
   function schedule(task: () => Promise<void>) {
 
@@ -253,10 +260,7 @@ export function openStores(session: SessionStorage) {
           await session.remove(keys.filter((name) => name === key || name.startsWith(key + ':')));
         });
       },
-      hasDownloaded(hash) {
-
-        return history.get(historyKey(hash))?.includes(hash) ?? false;
-      },
+      hasDownloaded,
       async prepare(batch, entry) {
 
         const start = { ...entry };
@@ -270,6 +274,19 @@ export function openStores(session: SessionStorage) {
   }
 
   return {
+    async savedImages(urls: string[]) {
+
+      await loaded;
+
+      if (!history.size) {
+        return [];
+      }
+
+      // Only completed downloads belong in the gallery. Return indices, not signed links.
+      const hashes = await Promise.all(urls.map(fingerprint));
+
+      return hashes.flatMap((hash, index) => (hasDownloaded(hash) ? [index] : []));
+    },
     async tabIds() {
 
       await committed;

@@ -95,7 +95,8 @@ export async function connectPanel(cdp, url) {
   }
 
   const click = (selector) => inspect(`document.querySelector('${selector}').click()`);
-  const summary = () => inspect('document.querySelector("#summary").textContent');
+  const summary = async () =>
+    (await inspect('document.querySelector("#summary").textContent')).replace(/\s+/g, ' ').trim();
 
   async function toggleOptions(...selectors) {
     await click('#options');

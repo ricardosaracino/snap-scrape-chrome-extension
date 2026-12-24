@@ -7,6 +7,7 @@ import {
   webUrl,
   type PageRequest,
   type Resolution,
+  type SavedImagesRequest,
   type Target,
   type VerifiedSelection,
   type WorkerRequest,
@@ -314,7 +315,8 @@ async function handle(tabId: number, request: WorkerRequest) {
 
 chrome.runtime.onMessage.addListener(
   (
-    request: WorkerRequest | GridRequest | PatreonRequest | { type: 'sourceTab' },
+    request:
+      WorkerRequest | GridRequest | PatreonRequest | SavedImagesRequest | { type: 'sourceTab' },
     sender,
     reply,
   ) => {
@@ -325,6 +327,7 @@ chrome.runtime.onMessage.addListener(
 
     if (
       request.type === 'sourceTab' ||
+      request.type === 'savedImages' ||
       request.type === 'gridPhotos' ||
       request.type === 'patreonFiles'
     ) {
@@ -336,6 +339,16 @@ chrome.runtime.onMessage.addListener(
         reply(sender.tab.id);
 
         return false;
+      }
+
+      if (request.type === 'savedImages') {
+        if (!Array.isArray(request.urls) || !request.urls.every((url) => typeof url === 'string')) {
+          return false;
+        }
+
+        void stores.savedImages(request.urls).then(reply, () => reply([]));
+
+        return true;
       }
 
       const patreon = request.type === 'patreonFiles';

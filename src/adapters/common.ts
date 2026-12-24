@@ -40,6 +40,8 @@ export interface Adapter {
 
   expand?(posts: Found[], refresh: boolean, retry?: (posts: Found[]) => void): Promise<Found[]>;
 
+  cachedOriginals?(item: Item): Promise<string[]> | undefined;
+
   resolve(item: Item, signal: AbortSignal): Promise<Resolution>;
 }
 

@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Restore the **Saved** badge and tint after a page reload or rescan when an image’s original link matches a completed download in the current Chrome session. Check additional photos as they appear without fetching originals or changing selections.
 - Skip inline emoji images and sprite sheets such as X’s Twemoji sprite during generic page scans, even when the image is large enough to pass the size filter.
 
 ## [0.2.2] - Draft

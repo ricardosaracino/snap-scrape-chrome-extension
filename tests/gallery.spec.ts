@@ -188,6 +188,26 @@ it('clears only successful batch items and keeps new selections through a rescan
   expect(gallery.selection()).toEqual([saved, skipped, pending, added]);
 });
 
+it('restores only missing badges without clearing picks or replacing live results', () => {
+  const gallery = new Gallery();
+  const group = post('A', 5);
+  group.images[4].previewOnly = true;
+  gallery.merge([group]);
+  gallery.select({ type: 'select', selected: true });
+  const keys = gallery.selection();
+  const [saved, active, failed, skipped] = keys;
+  const update = { type: 'result', session: 'feed' } as const;
+  gallery.applyResult({ ...update, key: active, result: 'downloading' });
+  gallery.applyResult({ ...update, key: failed, result: 'failed' });
+  gallery.applyResult({ ...update, key: skipped, result: 'skipped' });
+  expect(gallery.restoreSaved([...keys, saved, 'missing']).map((item) => item.key)).toEqual([saved]);
+  expect(gallery.restoreSaved(keys)).toEqual([]);
+  expect([...gallery.items.values()].map((item) => item.result)).toEqual([
+    'saved', 'downloading', 'failed', 'skipped', undefined,
+  ]);
+  expect(gallery.selection()).toEqual(keys);
+});
+
 it('protects downloads from bulk, post and range selections until they finish', () => {
   const gallery = new Gallery();
   gallery.merge([post('A', 3)]);

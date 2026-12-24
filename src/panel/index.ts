@@ -456,6 +456,8 @@ async function attach() {
         grid.followFeed(update.position);
       } else if (update.type === 'viewer') {
         grid.setActivePhoto(update.key);
+      } else if (update.type === 'savedImages' && update.session === target?.source.session) {
+        grid.restoreSaved(update.keys);
       } else if (update.type === 'result' && update.session === target?.source.session) {
         grid.result(update);
       } else if (update.type === 'feed') {

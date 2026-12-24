@@ -382,6 +382,12 @@ export const patreon: Site = {
 
         return [];
       },
+      cachedOriginals(item) {
+
+        const id = mediaId(item.thumbnail);
+
+        return id?.startsWith(item.post + '/') && !item.previewOnly ? originals.get(id) : undefined;
+      },
       async resolve(item, signal) {
 
         const id = mediaId(item.thumbnail);

@@ -37,7 +37,7 @@ Each tab gets its own gallery, selection and download queue. [Duplicate detectio
 
 A **Downloading…** badge and fuchsia outline mark each active download. Small thumbnails show just the spinner. Active images stay selected through clicks, drags, **Deselect All** and mode changes. You can still select other images.
 
-In both modes, Snap Scrape deselects each image when Chrome confirms the save. The **Saved** badge stays visible. Select the image again to save another copy. Failed, skipped and cancelled downloads unlock automatically.
+In both modes, Snap Scrape deselects each image when Chrome confirms the save. The **Saved** badge and tint return after a page reload or rescan when the download link matches a recent save in the same Chrome session. Select the image again to save another copy. Failed, skipped and cancelled downloads unlock automatically.
 
 By default, Snap Scrape ignores GIFs and images under **500 px in either dimension**. Turn off **Ignore GIFs** or **Ignore small images** in [Settings](#settings) to include them. Both filters apply independently.
 

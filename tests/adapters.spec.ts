@@ -269,6 +269,10 @@ describe('Patreon galleries', () => {
       expect(sendMessage).toHaveBeenCalledExactlyOnceWith({
         type: 'patreonFiles', ids: ['101/a', '101/b', '101/c', '101/d'],
       });
+      expect(await adapter.cachedOriginals!(a)).toEqual([signed]);
+      expect(await adapter.cachedOriginals!(d)).toEqual([]);
+      expect(adapter.cachedOriginals!(e)).toBeUndefined();
+      expect(requests).not.toHaveBeenCalled();
       document.body.replaceChildren();
       for (const [item, url] of [[a, signed], [b, second], [c, third]] as const) {
         const result = await adapter.resolve(item, signal);

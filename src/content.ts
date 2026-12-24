@@ -9,6 +9,7 @@ import {
   type Group,
   type PageRequest,
   type Resolution,
+  type SavedImagesRequest,
   type ScrollAnchor,
   type Source,
 } from './model';
@@ -102,7 +103,7 @@ function install() {
   function sendGroups(groups: Group[], reset = false) {
 
     if (panels.size) {
-      // Full URLs used for resolution stay in the content script.
+      // Keep original download links out of panel messages.
       const data = groups.map((group) => ({
         ...group,
         images: group.images.map(({ candidates, ...item }) => ({
@@ -124,6 +125,84 @@ function install() {
         anchor: reset ? session.anchor : undefined,
         message: blockReason ?? '',
       });
+    }
+  }
+
+  async function restoreSaved(groups: Group[], signal: AbortSignal) {
+
+    const byUrl = new Map<string, { key: string; candidates?: string[] }[]>();
+
+    const pendingLinks: Promise<void>[] = [];
+
+    for (const group of groups) {
+      for (const item of group.images) {
+        if (item.result || item.previewOnly) {
+          continue;
+        }
+
+        const { key, candidates } = item;
+
+        function add(urls: string[]) {
+
+          for (const url of urls) {
+            const items = byUrl.get(url) ?? [];
+
+            items.push({ key, candidates });
+            byUrl.set(url, items);
+          }
+        }
+
+        // X previews can change size. Match the original download URL, including its query.
+        add(candidates ?? []);
+
+        const originals = adapter.cachedOriginals?.(item);
+
+        if (originals) {
+          pendingLinks.push(originals.then(add));
+        }
+      }
+    }
+
+    if (pendingLinks.length) {
+      await Promise.all(pendingLinks);
+    }
+
+    // Bound the number of URLs in each message and concurrent digests in the worker.
+    const links = [...byUrl.keys()];
+
+    for (let start = 0; start < links.length && !signal.aborted; start += 256) {
+      const urls = links.slice(start, start + 256);
+
+      const matches = await chrome.runtime
+        .sendMessage<SavedImagesRequest, number[]>({ type: 'savedImages', urls })
+        .catch(() => []);
+
+      if (signal.aborted || !panels.size || !Array.isArray(matches)) {
+        return;
+      }
+
+      const keys: string[] = [];
+
+      for (const index of matches) {
+        const url = urls[index];
+
+        // A newer scan may have replaced this item's links during the lookup.
+        for (const { key, candidates } of byUrl.get(url) ?? []) {
+          if (gallery.items.get(key)?.candidates === candidates) {
+            keys.push(key);
+          }
+        }
+      }
+
+      const restored = gallery.restoreSaved(keys);
+
+      if (restored.length) {
+        publish({
+          type: 'savedImages',
+          session: session.id,
+          keys: restored.map((item) => item.key),
+        });
+      }
     }
   }
 
@@ -170,7 +249,13 @@ function install() {
       mounted.map(({ id }) => id),
     );
 
-    sendGroups(reset ? [...gallery.groups.values()] : changed, reset);
+    const groups = reset ? [...gallery.groups.values()] : changed;
+
+    sendGroups(groups, reset);
+
+    if (panels.size) {
+      void restoreSaved(groups, revision.signal);
+    }
 
     // X can mount the posts for a new screen after the last scroll event.
     if (!reset && scrollSync) {
@@ -207,13 +292,7 @@ function install() {
           return true;
         });
 
-    if (reset || posts.length || !gallery.items.size) {
-      merge(posts, reset);
-    } else if (previousBlock !== blockReason) {
-      // A sign-in prompt can interrupt an existing feed without changing its photos.
-      sendGroups([]);
-    }
-
+    // Start the page's original-link lookup before checking the gallery against saved files.
     if (posts.length && adapter.expand) {
       const { signal } = revision;
 
@@ -232,6 +311,13 @@ function install() {
           void expand(remaining, true).then(apply);
         }
       }).then(apply);
+    }
+
+    if (reset || posts.length || !gallery.items.size) {
+      merge(posts, reset);
+    } else if (previousBlock !== blockReason) {
+      // A sign-in prompt can interrupt an existing feed without changing its photos.
+      sendGroups([]);
     }
   }
 

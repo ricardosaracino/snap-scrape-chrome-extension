@@ -39,6 +39,11 @@ export interface DuplicateCheck {
   links: [key: string, url: string][];
 }
 
+export interface SavedImagesRequest {
+  type: 'savedImages';
+  urls: string[];
+}
+
 export interface VerifiedSelection extends DuplicateCheck {
   source: Source;
 }
@@ -168,6 +173,7 @@ export interface Feed {
 
 export type FeedUpdate =
   | Feed
+  | { type: 'savedImages'; session: string; keys: string[] }
   | { type: 'feedPosition'; position: FeedPosition }
   | { type: 'viewer'; key?: string }
   | { type: 'notice'; message: string }

@@ -155,6 +155,7 @@ it('remembers only fingerprints of saved URLs across tabs and worker restarts', 
   await h.queue.begin(target, ['A'], 'parallel');
   await wait(() => expect(h.starts).toHaveLength(1));
   expect(h.store.hasDownloaded(hash)).toBe(false);
+  expect(await openStores(session).savedImages([url])).toEqual([]);
   h.files.get(1)!.state = 'complete';
   await h.queue.changed(1);
   expect(h.store.hasDownloaded(hash)).toBe(true);
@@ -162,7 +163,9 @@ it('remembers only fingerprints of saved URLs across tabs and worker restarts', 
   expect(JSON.stringify(records)).toContain(hash);
   expect(JSON.stringify(records)).not.toContain('private');
 
-  const second = new Queue(openStores(session).forTab(8), h.effects);
+  const resumed = openStores(session);
+  expect(await resumed.savedImages([url + '2', url, url.split('?')[0]])).toEqual([1]);
+  const second = new Queue(resumed.forTab(8), h.effects);
   const other = { ...target, tabId: 8 };
   await second.begin(other, ['different-key'], 'sequential');
   await wait(() => expect(second.status()?.duplicate).toEqual({

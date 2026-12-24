@@ -818,6 +818,25 @@ export class Grid {
     }
   }
 
+  restoreSaved(keys: string[]) {
+
+    for (const item of this.data.restoreSaved(keys)) {
+      if (this.hidden(item)) {
+        continue;
+      }
+
+      this.counts.saved++;
+
+      const tile = this.tiles.get(item.key);
+
+      if (tile) {
+        status(tile, item, this.locked(item));
+      }
+    }
+
+    this.enable();
+  }
+
   result(update: ResultUpdate) {
 
     const change = this.data.applyResult(update);

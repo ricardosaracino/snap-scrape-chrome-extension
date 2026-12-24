@@ -1,6 +1,6 @@
 # Snap Scrape Privacy Policy
 
-Last updated December 23, 2026
+Last updated December 24, 2026
 
 Snap Scrape helps you find and save images from a tab you choose. Clicking its toolbar action starts a scan in that tab. The extension runs on your device and has no backend, advertising or analytics. It does not send the developer your browsing activity, image links or files.
 
@@ -28,7 +28,7 @@ Each tab has its own gallery, selections, scroll position and download results. 
 
 Sync settings starts on each time you start Chrome. Changing a preference in any tab updates the default for new panels, including zoom and Scroll sync. Open tabs keep their own settings. Click the circular arrows to clear the shared defaults and turn sync off until you turn it back on or restart Chrome. Images, selections and queues stay in their original tabs.
 
-To warn about duplicate downloads across tabs, Snap Scrape compares the full image URL, including its query string, with active transfers and recent successful downloads. It keeps up to 16,384 SHA-256 fingerprints of successfully saved URLs in session memory. The duplicate cache contains no image links or files. Older fingerprints can drop out as you download more images. Deleting a file does not clear its fingerprint.
+To warn about duplicate downloads across tabs, Snap Scrape compares the full image URL, including its query string, with active transfers and recent successful downloads. It keeps up to 16,384 SHA-256 fingerprints of successfully saved URLs in session memory. The gallery checks the same fingerprints to restore Saved badges after a page reload or rescan. The duplicate cache contains no image links or files. Older fingerprints can drop out as you download more images. Deleting a file does not clear its fingerprint.
 
 Snap Scrape uses image links in memory to check for duplicates and start downloads. To resume an active batch when its background worker wakes up, it checks Chrome’s download records. The temporary queue can include post and image identifiers, URL fingerprints, filenames, download IDs, progress, errors and your choice about duplicates. Snap Scrape clears the queue when the batch finishes or is cancelled. It keeps the latest filename timestamp for each author or site until the session ends to avoid reusing a name.
 
