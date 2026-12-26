@@ -58,6 +58,7 @@ let closeTimer: number | undefined;
 let closeAfter = 0;
 let starting = false;
 let pendingPicks = 0;
+let pendingFailures = 0;
 
 function request<T>(message: WorkerRequest): Promise<T> {
 
@@ -222,6 +223,30 @@ function openProgress() {
   }
 
   closeAfter = performance.now() + 1000;
+}
+
+function showFailures() {
+
+  if (!pendingFailures) {
+    return;
+  }
+
+  // Wait for the gallery to be visible so the toast doesn't expire behind a dialog.
+  const modal = document.querySelector('dialog[open]');
+
+  if (modal) {
+    modal.addEventListener('close', showFailures, { once: true });
+
+    return;
+  }
+
+  grid.notify(
+    pendingFailures === 1
+      ? 'Download failed.'
+      : numbers.format(pendingFailures) + ' downloads failed.',
+  );
+
+  pendingFailures = 0;
 }
 
 function renderProgress(state: Progress) {
@@ -460,11 +485,17 @@ async function attach() {
         grid.restoreSaved(update.keys);
       } else if (update.type === 'result' && update.session === target?.source.session) {
         grid.result(update);
+
+        if (update.result === 'failed') {
+          pendingFailures++;
+          showFailures();
+        }
       } else if (update.type === 'feed') {
         const reset =
           target?.documentId !== documentId || target.source.revision !== update.source.revision;
 
         if (reset) {
+          pendingFailures = 0;
           confirmation.close();
         }
 

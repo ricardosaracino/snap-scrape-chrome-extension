@@ -1430,7 +1430,9 @@ export class Grid {
       this.loading.ariaLabel = active ? 'Downloading images' : 'Loading images';
       this.updateLoading();
 
-      if (!active && this.pending.size) {
+      if (active) {
+        this.hideToast();
+      } else if (this.pending.size) {
         this.pending.clear();
         this.refreshSelection();
       }

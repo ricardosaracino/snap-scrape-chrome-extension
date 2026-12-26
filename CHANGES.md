@@ -5,6 +5,8 @@
 ### Improved
 
 - Hide the selected and saved counts in the gallery while keeping them available to screen readers. Show the failure count alongside **Retry** only when downloads fail.
+- Tint failed thumbnails red. Show a brief notice when a download fails and group batch failures into one notice after the progress dialog closes.
+- Restore the arrow icons beside **Retry** and **Download** in the gallery and give both buttons the same fuchsia style.
 
 ### Fixed
 

@@ -4,6 +4,8 @@
 
 - Keep the Saved badge and tint on recognized images after refreshing the page.
 - Hide selected and saved counts in the gallery. Show the failure count when you can retry a download.
+- See a brief message and a red tint on failed downloads.
+- Retry and Download now have matching fuchsia buttons with arrow icons.
 - Skip emoji images, including the large emoji sheet on X.
 
 ## [0.2.2] - Draft

@@ -423,6 +423,7 @@ body:has(#options-menu:popover-open) #options {
 }
 
 .download-actions button {
+  gap: 6px;
   pointer-events: auto;
 }
 
@@ -548,6 +549,7 @@ body:has(#options-menu:popover-open) #options {
 }
 
 .tile {
+  --failure-rgb: 239 68 68;
   position: relative;
   isolation: isolate;
   container-type: inline-size;
@@ -570,6 +572,10 @@ body:has(#options-menu:popover-open) #options {
 
 .tile:has(> .saved)::after {
   background: var(--primary-tint) padding-box;
+}
+
+.tile:has(> .failed)::after {
+  background: rgb(var(--failure-rgb) / 25%) padding-box;
 }
 
 .tile[aria-pressed='true']::after {
@@ -641,6 +647,7 @@ body:has(#options-menu:popover-open) #options {
 
 .result {
   top: var(--inset);
+  z-index: 1;
   display: flex;
   align-items: center;
   padding: 0.2em;
@@ -654,7 +661,6 @@ body:has(#options-menu:popover-open) #options {
 
 .saved,
 .downloading {
-  z-index: 1;
   gap: 0.25em;
   padding: 0.45em 0.7em 0.45em 0.5em;
   border-radius: 999px;
@@ -703,7 +709,7 @@ body:has(#options-menu:popover-open) #options {
 }
 
 .failed {
-  color: #ef4444;
+  color: rgb(var(--failure-rgb));
 }
 
 @container (width < 96px) {
@@ -1020,7 +1026,17 @@ progress::-webkit-progress-value {
     --button-gap: 2px;
   }
 
-  .actions svg {
+  #failed-count:not([hidden]),
+  .download-actions button {
+    padding-inline: 7px;
+  }
+
+  .download-actions button {
+    gap: 4px;
+  }
+
+  .actions svg,
+  .download-actions svg {
     width: 18px;
   }
 }

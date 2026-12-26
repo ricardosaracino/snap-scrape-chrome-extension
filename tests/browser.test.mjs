@@ -619,6 +619,21 @@ async function checkThumbnailCorner(panel, selector, edge, inset = 8) {
   assert.deepEqual(offsets, [inset, inset], selector + ' sits at the ' + edge + ' right');
 }
 
+async function checkThumbnailTints(panel) {
+  assert.ok(await panel.inspect(`[...document.querySelectorAll('.tile')].every(tile => {
+    const overlay = getComputedStyle(tile, '::after');
+    const expected = tile.querySelector('.failed') ? 'rgba(239, 68, 68, 0.25)'
+      : tile.querySelector('.saved') ? 'oklch(0.74 0.238 322.16 / 0.18)' : 'rgba(0, 0, 0, 0)';
+    return overlay.backgroundColor === expected && overlay.pointerEvents === 'none';
+  })`), 'failed thumbnails are red, saved thumbnails are fuchsia and tints let clicks through');
+}
+
+async function checkFailureToast(panel, message) {
+  await until(() => panel.inspect(`!document.querySelector('dialog[open]') &&
+    document.querySelector('#toast').checkVisibility()`), 'visible download failure toast');
+  assert.equal(await panel.inspect('document.querySelector("#toast").innerText'), message);
+}
+
 async function checkSavedBadge(panel, inset) {
   await checkThumbnailCorner(panel, '.saved', 'top', inset);
   assert.ok(await panel.inspect(`(() => {
@@ -633,11 +648,7 @@ async function checkSavedBadge(panel, inset) {
       rect.left > tile.left && rect.bottom < tile.top + tile.height / 2 &&
       badge.scrollWidth <= badge.clientWidth;
   })()`), 'the white checkmark and Saved label fit above the thumbnail center');
-  assert.ok(await panel.inspect(`[...document.querySelectorAll('.tile')].every(tile => {
-    const overlay = getComputedStyle(tile, '::after');
-    const tinted = overlay.backgroundColor !== 'rgba(0, 0, 0, 0)';
-    return tinted === !!tile.querySelector('.saved') && overlay.pointerEvents === 'none';
-  })`), 'only saved thumbnails have a tint and the overlay lets clicks through');
+  await checkThumbnailTints(panel);
 }
 
 async function checkDownloadingBadge(panel, compact = false) {
@@ -1012,9 +1023,16 @@ test(
         getComputedStyle(summary.querySelector('p')).clipPath === 'inset(50%)';
     })()`);
     const statusFits = (current) => current.inspect(`(() => {
-      const boxes = ['#failed-count', '#retry', '#download'].map(id => document.querySelector(id))
-        .filter(el => el.checkVisibility()).map(el => el.getBoundingClientRect());
+      const controls = ['#failed-count', '#retry', '#download'].map(id => document.querySelector(id))
+        .filter(el => el.checkVisibility());
+      const boxes = controls.map(el => el.getBoundingClientRect());
       return boxes.length > 0 && innerHeight - boxes.at(-1).bottom === 10 &&
+        controls.filter(el => el.matches('button')).every(button => {
+          const icon = button.querySelector('svg[aria-hidden="true"]');
+          return icon?.checkVisibility() && icon.getBoundingClientRect().width > 0 &&
+            getComputedStyle(icon).stroke === getComputedStyle(button).color &&
+            button.scrollWidth <= button.clientWidth;
+        }) &&
         boxes.every((box, i) => box.width > 0 && box.left >= 0 && box.right <= innerWidth &&
           boxes.slice(0, i).every(prev => prev.right <= box.left || prev.bottom <= box.top));
     })()`);
@@ -1043,7 +1061,7 @@ test(
       const style = getComputedStyle(button);
       const background = button.matches(':hover:enabled')
         ? style.backgroundColor.startsWith('color(srgb ') : style.backgroundColor === '${fuchsia400}';
-      return button.checkVisibility() && !button.querySelector('svg') &&
+      return button.checkVisibility() &&
         button.innerText.trim() === 'Download' && button.scrollWidth <= button.clientWidth &&
         style.fontSize === '15px' && style.fontWeight === '600' && box.height === 42 &&
         background && style.color === 'rgb(0, 0, 0)' &&
@@ -1072,8 +1090,8 @@ test(
             key => actual[key] === expected[key]);
         });
       };
-      return sameStyle('#download', ['#rescan', '#download-selected', '[value=discard]', '[value=continue]']) &&
-        sameStyle('#skip-duplicates', ['#cancel', '#confirm-on-demand [value=cancel]', '#retry']);
+      return sameStyle('#download', ['#retry', '#rescan', '#download-selected', '[value=discard]', '[value=continue]']) &&
+        sameStyle('#skip-duplicates', ['#cancel', '#confirm-on-demand [value=cancel]']);
     })()`), 'gallery, menu and dialog actions match Download and Skip duplicates');
     assert.ok(await panel.inspect(`(() => {
       const view = document.querySelector('#viewport');
@@ -1687,6 +1705,7 @@ test(
     await until(() => panel.inspect('document.querySelectorAll(".tile .failed").length === 1'), 'failed image');
     assert.ok(await panel.inspect('!!document.querySelector(".tile:enabled .failed")'));
     await checkThumbnailCorner(panel, '.failed', 'top');
+    await checkThumbnailTints(panel);
     await panel.count(2, 2);
     assert.equal(
       await panel.inspect('document.querySelector(".failed").closest(".tile").title'),
@@ -1699,6 +1718,7 @@ test(
       'failed batch close',
     );
     const duration = await panel.inspect('window.duration');
+    await checkFailureToast(panel, 'Download failed.');
     assert.ok(duration >= 1000, `Dialog was visible for only ${duration} ms`);
     assert.equal(await panel.inspect('document.querySelector("#progress").value'), 1);
     assert.equal(await panel.inspect('document.querySelector("#progress-title").textContent'), 'Finished with errors');
@@ -1716,12 +1736,14 @@ test(
     assert.ok(await statusFits(panel), 'Retry fits beside Download');
     await panel.size(280);
     assert.ok(await statusFits(panel), 'Retry and Download fit at 280 px without covering the failure count');
+    assert.ok(await panel.inspect(`document.querySelector('#failed-count').getBoundingClientRect().bottom >
+      document.querySelector('#retry').getBoundingClientRect().top`), 'one failure and both buttons fit on one row');
     assert.ok(await galleryControlsFit(), 'gallery controls fit in one pill at 280 px');
     assert.ok(await downloadOverGrid(panel), 'Download stays over the grid when Retry appears');
     await panel.size(320);
     assert.ok(await panel.inspect(`(() => {
       const retry = document.querySelector('#retry');
-      return retry.checkVisibility() && !retry.disabled &&
+      return retry.checkVisibility() && !retry.disabled && retry.innerText.trim() === 'Retry' &&
         retry.getBoundingClientRect().right < document.querySelector('#download').getBoundingClientRect().left &&
         retry.getBoundingClientRect().right <= innerWidth;
     })()`));
@@ -1729,6 +1751,8 @@ test(
     await rescan(panel);
     await until(() => panel.inspect('document.querySelector("#retry:enabled") != null'), 'retry after refresh');
     assert.equal(await panel.summary(), '1 selected · 0 saved · 1 failed');
+    await checkThumbnailTints(panel);
+    assert.equal(await panel.inspect('document.querySelector("#toast").textContent'), '', 'rescan stays quiet');
     const replaceSource = async (path) => {
       await page.evaluate((path) => {
         document.querySelector('[data-media-id="recoverable"]').dataset.src = path;
@@ -1763,23 +1787,40 @@ test(
     await replaceSource('/missing-again.jpg');
     await panel.click('.tile:has(.saved)');
     await until(() => panel.inspect('document.querySelector("#retry:enabled")?.checkVisibility()'), 'on-demand failure');
+    await checkFailureToast(panel, 'Download failed.');
+    await checkThumbnailTints(panel);
     assert.equal(await panel.summary(), '1 selected · 0 saved · 1 failed');
     assert.ok(await panel.inspect('!document.querySelector("#download").checkVisibility()'));
     assert.ok(await statusFits(panel), 'Retry and the failure count fit in on-demand mode');
     await replaceSource('/file/64.jpg');
     await panel.click('#retry');
     await until(() => f.active.has(64), 'on-demand retry');
+    assert.equal(await panel.inspect('document.querySelector("#toast").textContent'), '', 'retry clears the toast');
     assert.ok(await panel.inspect('!document.querySelector("dialog[open]")'));
     f.active.get(64)();
     await until(async () => await panel.summary() === '0 selected · 1 saved · 0 failed', 'on-demand recovery');
     await panel.count(0, 2);
     assert.equal(await panel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed'), 'false');
+    await checkThumbnailTints(panel);
     assert.ok(await panel.inspect('!document.querySelector("#retry").checkVisibility()'));
     assert.ok(await countsHidden(panel), 'the failure count disappears after a successful retry');
     await panel.toggleOptions('#advanced-mode');
     await panel.count(0, 2);
     assert.equal(await panel.summary(), '0 selected · 1 saved · 0 failed');
     t.diagnostic('Retry cleared saved images and preserved unrelated selections in both download modes.');
+
+    await page.evaluate(() => {
+      history.pushState({}, '', '/failures');
+      document.querySelector('main').innerHTML =
+        '<article><img data-src="/missing-1.jpg"><img data-src="/missing-2.jpg"><img data-src="/missing-3.jpg"></article>';
+    });
+    await panel.toggleOptions('#sequential');
+    await selectFeed(panel, 3);
+    await panel.click('#download');
+    await checkFailureToast(panel, '3 downloads failed.');
+    assert.equal(await panel.inspect('document.querySelectorAll(".tile .failed").length'), 3);
+    await checkThumbnailTints(panel);
+    await panel.toggleOptions('#sequential');
 
     await page.evaluate(() => {
       history.pushState({}, '', '/sizes');

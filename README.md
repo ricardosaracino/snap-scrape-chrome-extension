@@ -139,7 +139,7 @@ Look at the top right of each thumbnail. Declining another copy leaves the previ
 
 - **✓ Saved** means Chrome confirmed the download. The thumbnail has a light fuchsia tint. Find the file in Chrome’s downloads. [See all seven saved photos](assets/screenshots/panel-saved.png).
 - An **orange triangle** marks a skipped image, such as a file below the size limit or a preview without an available original. Hover for the reason.
-- A **red cross** marks a failed download. Hover for details or click **Retry** at the bottom of the gallery to try just the failed images again.
+- A **red cross** and a red tint mark a failed download. A brief message appears in the gallery. Hover over the thumbnail for details or click **Retry** to download just the failed images again.
 
 In the **Downloading** dialog, **Cancel**, **Escape** or **×** stops active and queued downloads for that tab. Cancelling a transfer in Chrome also stops its batch. Completed files stay on disk.
 
