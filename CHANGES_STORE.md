@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- See more photos from multi-image X and Twitter posts in feeds and on the Photos tab without opening each post.
 - See the file size at the bottom left of each thumbnail when available.
 - Keep the Saved badge and tint on recognized images after refreshing the page.
 - Hide selected and saved counts in the gallery. Show the failure count when you can retry a download.

@@ -36,6 +36,8 @@ export interface Adapter {
 
   compare?(a: Element, b: Element): number;
 
+  keepMountedPost?(id: string, alreadyInFeed: boolean): boolean;
+
   discover(root: ParentNode): Found[];
 
   expand?(posts: Found[], refresh: boolean, retry?: (posts: Found[]) => void): Promise<Found[]>;

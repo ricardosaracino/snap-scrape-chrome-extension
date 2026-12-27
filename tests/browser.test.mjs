@@ -344,6 +344,47 @@ async function waitForCenteredPhoto(panel, index) {
   })()`), 'gallery follows Twitter to image ' + (index + 1));
 }
 
+async function checkXPostCarousel(panel, page) {
+  const home = 'https://x.com/home';
+  const photo = (post, slide) => `<a href="/author/status/${post}/photo/${slide}">
+    <div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/post${post}-${slide}?format=jpg&amp;name=360x360"></div>
+  </a>`;
+  await page.route(home, route => route.fulfill({
+    contentType: 'text/html',
+    body: `<main><article data-testid="tweet"><nav role="navigation">
+        <div data-testid="ScrollSnap-SwipeableList"><div data-testid="ScrollSnap-List" role="tablist">
+          ${[1, 2, 3, 4].map(i => photo(710, i)).join('')}
+        </div></div>
+      </nav></article><article data-testid="tweet">${photo(711, 1)}</article></main>`,
+  }));
+  await page.goto(home);
+  await panel.count(0, 5);
+
+  // X can change the route before replacing any articles. The clicked post
+  // belongs on the new page, while the other feed posts must stay behind.
+  for (const [id, count] of [[710, 4], [711, 1]]) {
+    await page.evaluate(id => history.pushState({}, '', '/author/status/' + id + '?s=20'), id);
+    await panel.count(0, count);
+    assert.deepEqual(await panel.inspect('Array.from(document.images, image => new URL(image.src).pathname)'),
+      Array.from({ length: count }, (_, i) => '/media/post' + id + '-' + (i + 1)));
+    await page.evaluate(() => history.back());
+    await panel.count(0, 5);
+  }
+
+  await page.evaluate(() => {
+    document.querySelector('a[href$="/710/photo/3"]').onclick = event => {
+      event.preventDefault();
+      history.pushState({}, '', event.currentTarget.href);
+    };
+  });
+  await panel.click('.open-photo[data-number="3"]');
+  await until(() => page.url().endsWith('/710/photo/3'), 'Open on X finds the third carousel photo');
+  await until(() => panel.inspect('!!document.querySelector(".close-photo")'), 'active carousel photo');
+  await panel.click('.close-photo');
+  await until(() => page.url() === home, 'return to the original X feed');
+  await panel.count(0, 5);
+}
+
 async function checkFeedScroll(panel, page) {
   await panel.size(600, 1200);
   // One source scroll event per gesture, even when loading the first posts.
@@ -551,6 +592,54 @@ async function checkGalleryReversal(panel, page) {
   await panel.inspect(`${viewport}.scrollTop = 0`);
   await until(async () => await sourceTop() === 0, 'the gallery still reaches the first photo');
   await page.emulateMedia({ reducedMotion: null });
+}
+
+async function checkXPhotosGrid(panel, page) {
+  const url = 'https://x.com/albums/media?filter=photo';
+  await page.route(url, route => route.fulfill({
+    contentType: 'text/html',
+    body: '<main style="min-height:200vh"></main>',
+  }));
+  await panel.size(600, 1200);
+  await page.goto(url);
+  await panel.count(0, 0);
+  await page.evaluate(() => {
+    document.body.dataset.clicks = '0';
+    document.addEventListener('click', () => {
+      document.body.dataset.clicks = '1';
+    });
+    const entities = {};
+    const store = { getState: () => ({ entities: { tweets: { entities } } }) };
+    const provider = { memoizedProps: { store } };
+    const row = (ids) => {
+      const cell = document.createElement('div');
+      cell.dataset.testid = 'cellInnerDiv';
+      for (const id of ids) {
+        const media = [1, 2, 3, 4].map(i => ({
+          type: 'photo', media_url_https: 'https://pbs.twimg.com/media/album' + id + '-' + i + '.jpg',
+        }));
+        entities[id] = { id_str: String(id), extended_entities: { media } };
+        const tile = document.createElement('li');
+        tile.innerHTML = `<a role="link" href="/albums/status/${id}/photo/1">
+          <img src="https://pbs.twimg.com/media/album${id}-1?format=jpg&amp;name=120x120">
+          <svg aria-hidden="true"></svg></a>`;
+        tile.firstChild.__reactFiber$fixture = { memoizedProps: { tweetId: String(id) }, return: provider };
+        cell.append(tile);
+      }
+      document.querySelector('main').append(cell);
+    };
+    row([801, 802, 803]);
+    document.addEventListener('scroll', () => row([804, 805]), { once: true });
+  });
+  await panel.count(0, 12);
+  await page.evaluate(() => globalThis.scrollTo(0, 200));
+  await panel.count(0, 20);
+  assert.deepEqual(
+    await panel.inspect('Array.from(document.images, image => new URL(image.src).pathname)'),
+    [801, 802, 803, 804, 805].flatMap(id => [1, 2, 3, 4].map(n => `/media/album${id}-${n}`)),
+  );
+  assert.equal(await page.getAttribute('body', 'data-clicks'), '0');
+  assert.equal(page.url(), url);
 }
 
 async function checkDenseMediaScroll(panel, page) {
@@ -2332,6 +2421,10 @@ test(
     const previewRequests = { patterns: [{ urlPattern: 'https://pbs.twimg.com/*' }] };
     let stopPreviews = panel.listen(interceptPreview);
     await panel.send('Fetch.enable', previewRequests);
+    await checkXPostCarousel(panel, page);
+    t.diagnostic('X kept carousel photos in order and isolated posts opened from the same feed.');
+    await checkXPhotosGrid(panel, page);
+    t.diagnostic('X expanded every multi-photo tile in the initial and appended rows without opening any posts.');
     await checkFeedScroll(panel, page);
     assert.equal((await resolveFirstImage()).author, 'TrailPhotos', 'timeline resolution carries the post handle');
 

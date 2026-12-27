@@ -263,13 +263,26 @@ function install() {
     sendGroups(groups, reset);
 
     if (panels.size) {
-      void restoreSaved(groups, revision.signal);
+      void restoreSaved(groups, revision.signal).catch(onScanError);
     }
 
     // X can mount the posts for a new screen after the last scroll event.
     if (!reset && scrollSync) {
       syncGallery();
     }
+  }
+
+  function onScanError(error: unknown) {
+
+    // Chrome can throw before sendMessage returns a promise, even while
+    // the old script can still read its extension ID.
+    if (!chrome.runtime?.id || String(error).includes('Extension context invalidated')) {
+      stopScanning();
+
+      return;
+    }
+
+    throw error;
   }
 
   function scan(roots: ParentNode[], reset = false) {
@@ -289,6 +302,7 @@ function install() {
           if (
             old &&
             old.id === post.id &&
+            !adapter.keepMountedPost?.(post.id, gallery.groups.has(post.id)) &&
             old.title === post.title &&
             old.images.length === post.images.length &&
             old.images.every((image, i) => image.thumbnail === post.images[i].thumbnail)
@@ -316,10 +330,10 @@ function install() {
 
       void expand(posts, reset, (remaining) => {
 
-        if (!signal.aborted) {
-          void expand(remaining, true).then(apply);
+        if (!signal.aborted && !navigate()) {
+          void expand(remaining, true).then(apply, onScanError);
         }
-      }).then(apply);
+      }).then(apply, onScanError);
     }
 
     if (reset || posts.length || !gallery.items.size) {
@@ -387,7 +401,35 @@ function install() {
     }
   });
 
+  function stopScanning() {
+
+    observer.disconnect();
+
+    setScrollSync(false);
+
+    stopSizes();
+
+    revision?.abort();
+
+    window.clearTimeout(timer);
+
+    pending.clear();
+
+    panels.clear();
+
+    window.clearInterval(poll);
+    window.removeEventListener('popstate', navigate);
+    window.removeEventListener('hashchange', navigate);
+  }
+
   function navigate() {
+
+    // An old content script can still receive history events after an extension reload.
+    if (!chrome.runtime?.id) {
+      stopScanning();
+
+      return true;
+    }
 
     const photo = source && adapter.viewer?.current(location.href);
 
@@ -715,20 +757,7 @@ function install() {
     }
   });
 
-  const poll = window.setInterval(() => {
-
-    if (!chrome.runtime?.id) {
-      observer.disconnect();
-      setScrollSync(false);
-      stopSizes();
-      revision?.abort();
-      window.clearInterval(poll);
-
-      return;
-    }
-
-    navigate();
-  }, 400);
+  const poll = window.setInterval(navigate, 400);
 
   window.addEventListener('popstate', navigate);
   window.addEventListener('hashchange', navigate);

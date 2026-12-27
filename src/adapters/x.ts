@@ -24,6 +24,29 @@ const skip =
   excluded +
   ',[data-testid="card.wrapper"],[data-testid="videoPlayer"],[data-testid="videoComponent"],[data-testid="UserAvatar-Container"],[data-testid="placementTracking"],[data-testid="promotedIndicator"]';
 
+function skipPhoto(link: HTMLAnchorElement, allowDialog = false) {
+
+  const selector = allowDialog ? skip : skip + ',' + dialogs;
+
+  const blocked = link.closest(selector);
+
+  if (!blocked) {
+    return false;
+  }
+
+  // X marks a post's swipeable photo strip as navigation. Ignore only that
+  // wrapper, keeping any restrictions outside the carousel in effect.
+  if (
+    blocked.matches('nav,[role="navigation"]') &&
+    blocked.closest(tweet) &&
+    blocked.contains(link.closest('[data-testid="ScrollSnap-List"]'))
+  ) {
+    return !!blocked.parentElement?.closest(selector);
+  }
+
+  return true;
+}
+
 // X keeps the media grid in the same document when the user opens a photo.
 const viewed = new Map<string, Media[]>();
 
@@ -208,6 +231,8 @@ export const twitter: Site = {
 
     const focus = photoInfo(url.href);
 
+    const focusedPost = parts[1] === 'status' ? parts[2] : undefined;
+
     const source = context('x', url, timeline ? 'X' : parts[0] || 'X');
 
     // Slide changes have different URLs but share one gallery and selection per post.
@@ -217,7 +242,7 @@ export const twitter: Site = {
 
     const inspected = new WeakMap<Element, Found>();
 
-    const viewer = focus ? undefined : xViewer(url.origin, skip);
+    const viewer = focus ? undefined : xViewer(url.origin, skipPhoto);
 
     const feed = (timeline || profile) && parts[1] !== 'status' ? viewer : undefined;
 
@@ -228,10 +253,9 @@ export const twitter: Site = {
       for (const post of posts) {
         const previous = inspected.get(post.anchor);
 
-        // The multi-photo badge can be outside the link or absent altogether.
+        // A previously opened viewer may have supplied only some of the slides.
         if (
-          post.images.length === 1 &&
-          post.images[0].position === 0 &&
+          post.images[0]?.position === 0 &&
           (refresh || previous?.id !== post.id || previous.images[0].id !== post.images[0].id)
         ) {
           tiles.set(post.id, post);
@@ -272,10 +296,12 @@ export const twitter: Site = {
           addImage(images, mediaFor(result.urls[index], index));
         }
 
-        if (images.length > 1) {
+        if (images.length > post.images.length) {
+          images.sort((a, b) => a.position - b.position);
           expanded.push({ ...post, images });
-          tiles.delete(post.id);
         }
+
+        tiles.delete(post.id);
       }
 
       if (retry && tiles.size) {
@@ -298,6 +324,8 @@ export const twitter: Site = {
     return {
       context: source,
       supported: timeline || profile || !!focus,
+      // X can reuse the same article when opening a post and returning to its feed.
+      keepMountedPost: (id, alreadyInFeed) => id === focusedPost || alreadyInFeed,
       scrollFeed: feed?.scrollFeed,
       feedPosition: feed?.feedPosition,
       viewer,
@@ -334,7 +362,7 @@ export const twitter: Site = {
             !info ||
             (focus && info.id !== focus.id) ||
             !card ||
-            anchor.closest(focus ? skip : skip + ',' + dialogs) ||
+            skipPhoto(anchor, !!focus) ||
             card.querySelector(
               '[data-testid="promotedIndicator"],[data-testid="placementTracking"],[data-promoted="true"]',
             )
@@ -390,7 +418,7 @@ export const twitter: Site = {
           viewed.get(post.id)?.forEach((image) => addImage(post.images, image));
           post.images.sort((a, b) => a.position - b.position);
 
-          if (focus || (parts[1] === 'status' && parts[2] === post.id)) {
+          if (focusedPost === post.id) {
             viewed.set(post.id, post.images);
           }
         }

@@ -17,14 +17,23 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
   interface Tweet {
     id_str?: string;
     rest_id?: string;
+    tweet?: Tweet;
     legacy?: Tweet;
     extended_entities?: { media?: unknown };
     entities?: { media?: unknown };
     media?: unknown;
   }
 
-  interface Props extends Tweet {
-    tweet?: Tweet;
+  interface State {
+    entities?: { tweets?: { entities?: Record<string, Tweet> } };
+  }
+
+  interface Provider {
+    store?: { getState(): State };
+  }
+
+  interface Props extends Tweet, Provider {
+    value?: Provider;
     status?: Tweet;
     tweetId?: string;
     tweet_results?: { result?: Tweet };
@@ -33,8 +42,45 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
 
   interface Fiber {
     memoizedProps?: Props;
+    dependencies?: { firstContext?: { memoizedValue?: Provider } };
     alternate?: Fiber;
     return?: Fiber;
+  }
+
+  // The Photos grid can give a tile just its cover and post ID. The shared
+  // provider sits above the grid, much higher than the tile's own components.
+  const visited = new Set<Fiber>();
+
+  function findTweets(node?: Fiber) {
+
+    for (; node && !visited.has(node); node = node.return) {
+      visited.add(node);
+
+      const props = node.memoizedProps;
+
+      const store =
+        props?.value?.store ??
+        props?.store ??
+        node.dependencies?.firstContext?.memoizedValue?.store;
+
+      if (typeof store?.getState !== 'function') {
+        continue;
+      }
+
+      try {
+
+        const tweets = store.getState()?.entities?.tweets?.entities;
+
+        if (tweets) {
+          return tweets;
+        }
+
+      } catch {
+        // A provider can be unavailable while X replaces the timeline.
+      }
+    }
+
+    return;
   }
 
   function photos(props: Props | undefined, id: string) {
@@ -43,12 +89,14 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
       return;
     }
 
-    const tweet =
+    const result =
       props.tweet ??
       props.status ??
       props.itemContent?.tweet_results?.result ??
       props.tweet_results?.result ??
       props;
+
+    const tweet = result.tweet ?? result;
 
     const post = tweet.legacy ?? tweet;
 
@@ -82,6 +130,8 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
 
   const results: GridPhotos[] = [];
 
+  let tweets: Record<string, Tweet> | undefined;
+
   for (const anchor of document.querySelectorAll<HTMLAnchorElement>('a[href*="/photo/1"]')) {
     const id = anchor.pathname.match(/^\/[^/]+\/status\/(\d+)\/photo\/1\/?$/)?.[1];
 
@@ -95,9 +145,13 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
 
     const fiber = keys.find((name) => name.startsWith('__reactFiber$'));
 
-    let urls = props ? photos(Reflect.get(anchor, props), id) : undefined;
-
     let node: Fiber | undefined = fiber ? Reflect.get(anchor, fiber) : undefined;
+
+    // Read one snapshot per scan and look up only IDs with matching grid links.
+    tweets ??= findTweets(node);
+
+    let urls =
+      photos(tweets?.[id], id) ?? (props ? photos(Reflect.get(anchor, props), id) : undefined);
 
     // A reused link can point at the previous render of its component.
     for (let depth = 0; node && !urls && depth < 24; depth++, node = node.return) {

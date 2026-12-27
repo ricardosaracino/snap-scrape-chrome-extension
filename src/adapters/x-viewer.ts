@@ -6,6 +6,8 @@ export const dialogs = '[role="dialog"],[data-testid="swipe-to-dismiss"]';
 
 const photo = /^\/([^/]+)\/status\/(\d+)\/photo\/(\d+)\/?$/;
 
+type SkipPhoto = (link: HTMLAnchorElement) => boolean;
+
 export function photoInfo(href: string | null) {
 
   const url = parseWebUrl(href, document.baseURI);
@@ -35,7 +37,7 @@ function inView({ width, height, top, bottom, left, right }: DOMRect) {
   );
 }
 
-function photoLink(item: Item, origin: string, skip: string) {
+function photoLink(item: Item, origin: string, skipPhoto: SkipPhoto) {
 
   const selector = `a[href*="/status/${item.post}/photo/"]:not([download],[target="_blank"])`;
 
@@ -45,7 +47,7 @@ function photoLink(item: Item, origin: string, skip: string) {
   for (const link of document.querySelectorAll<HTMLAnchorElement>(selector)) {
     const image = link.querySelector('img');
 
-    if (link.origin !== origin || link.closest(skip + ',' + dialogs) || !image) {
+    if (link.origin !== origin || !image || skipPhoto(link)) {
       continue;
     }
 
@@ -107,7 +109,7 @@ function waitForViewer() {
 
 export function xViewer(
   origin: string,
-  skip: string,
+  skipPhoto: SkipPhoto,
 ): NonNullable<Adapter['viewer']> &
   Pick<Adapter, 'scrollFeed' | 'feedPosition'> & {
   remember(id: string, image: HTMLImageElement): void;
@@ -241,7 +243,7 @@ export function xViewer(
 
   function reveal(item: Item, mode: 'sync' | 'open' | 'retry', signal: AbortSignal) {
 
-    const photo = photoLink(item, origin, skip);
+    const photo = photoLink(item, origin, skipPhoto);
 
     if (!photo) {
       const center = positions.get(item.post);

@@ -438,6 +438,31 @@ describe('X and Twitter', () => {
   const anchor = (status: number, i: number) =>
     `<a href="/author/status/${status}/photo/${i}"><div data-testid="tweetPhoto"><img alt="Sunrise ${i}" src="https://pbs.twimg.com/media/${status}-${i}?format=jpg&amp;name=small"></div></a>`;
 
+  const carousel = (id: number) => `<nav role="navigation" aria-live="polite">
+    <div data-testid="ScrollSnap-SwipeableList"><div data-testid="ScrollSnap-List" role="tablist">
+      ${[1, 2, 3, 4].map(i => `<div role="presentation">${anchor(id, i)}</div>`).join('')}
+    </div></div>
+  </nav>`;
+
+  it.each(['https://twitter.com/home', 'https://x.com/author', 'https://x.com/author/status/710'])(
+    'finds every photo in a swipeable post on %s and keeps the surrounding exclusions',
+    (url) => {
+      fixture(`<article data-testid="tweet">${carousel(710)}<nav>${anchor(711, 1)}</nav></article>
+        <nav><article>${carousel(712)}</article></nav>
+        <article><div data-testid="card.wrapper">${carousel(713)}</div></article>
+        <div role="dialog"><article>${carousel(714)}</article></div>
+        <article data-promoted="true">${carousel(715)}</article>`, url);
+      const adapter = site(url);
+      const posts = adapter.discover(document);
+      expect(posts.map(post => post.id)).toEqual(['710']);
+      expect(posts[0].images.map(image => image.position)).toEqual([0, 1, 2, 3]);
+      expect(posts[0].images.map(image => image.candidates?.[0])).toEqual(
+        [1, 2, 3, 4].map(i => `https://pbs.twimg.com/media/710-${i}?format=jpg&name=orig`),
+      );
+      expect(adapter.discover(document.querySelector('img')!)[0].images).toHaveLength(4);
+    },
+  );
+
   it.each(['https://x.com/home', 'https://twitter.com/home', 'https://x.com/i/lists/123'])(
     'finds each photo author on %s without using the page name or mentions',
     (url) => {
@@ -678,6 +703,66 @@ describe('X and Twitter', () => {
     }
     expect(readGridPhotos(['62'])).toEqual([]);
     expect(readGridPhotos(['61', '62'])).toEqual([{ id: '61', urls }]);
+  });
+
+  it('reads only matching grid posts from a shared provider above the tile components', () => {
+    fixture([70, 71, 72, 73].map(id => anchor(id, 1)).join(''), 'https://x.com/author/media?filter=photo');
+    const urls = (id: number) => [1, 2, 3, 4].map(n => `https://pbs.twimg.com/media/${id}-${n}.jpg`);
+    const tweet = (id: number) => ({
+      id_str: String(id),
+      extended_entities: { media: urls(id).map(media_url_https => ({ type: 'photo', media_url_https })) },
+    });
+    const entities = {
+      70: tweet(70), 71: tweet(71), 72: tweet(99),
+      get 73() {
+        throw new Error('unrequested post');
+      },
+      get 74() {
+        throw new Error('missing grid link');
+      },
+    };
+    const getState = vi.fn(() => ({ entities: { tweets: { entities } } }));
+    let parent: object = { memoizedProps: { value: { store: { getState } } } };
+    for (let i = 0; i < 40; i++) {
+      parent = { return: parent };
+    }
+    for (const link of document.links) {
+      Object.assign(link, { __reactFiber$fixture: { return: parent } });
+    }
+    expect(readGridPhotos(['70', '71', '72', '74'])).toEqual([
+      { id: '70', urls: urls(70) }, { id: '71', urls: urls(71) },
+    ]);
+    expect(getState).toHaveBeenCalledTimes(1);
+  });
+
+  it('fills gaps after a partial viewer visit and rejects a stale cover from the shared list', async () => {
+    const viewer = 'https://x.com/author/status/75/photo/3';
+    fixture('<div role="dialog"><img src="https://pbs.twimg.com/media/75-3?format=jpg&amp;name=large"></div>', viewer);
+    site(viewer).discover(document);
+    const grid = 'https://x.com/author/media?filter=photo';
+    fixture(anchor(75, 1) + anchor(76, 1), grid);
+    const adapter = site(grid);
+    const posts = adapter.discover(document);
+    expect(posts[0].images.map(image => image.position)).toEqual([0, 2]);
+    const media = [1, 2, 3, 4].map(n => ({
+      type: 'photo', media_url_https: `https://pbs.twimg.com/media/75-${n}.jpg`,
+    }));
+    const entities = { 75: { media }, 76: { media } };
+    const store = { getState: () => ({ entities: { tweets: { entities } } }) };
+    for (const link of document.links) {
+      Object.assign(link, { __reactFiber$fixture: { dependencies: { firstContext: { memoizedValue: { store } } } } });
+    }
+    vi.stubGlobal('chrome', { runtime: { sendMessage: async ({ ids }: { ids: string[] }) => readGridPhotos(ids) } });
+    try {
+      const expanded = await adapter.expand!(posts, false);
+      expect(expanded.map(post => post.id)).toEqual(['75']);
+      expect(expanded[0].images.map(image => image.position)).toEqual([0, 1, 2, 3]);
+      expect(expanded[0].images.map(image => image.candidates?.[0])).toEqual(
+        [1, 2, 3, 4].map(n => `https://pbs.twimg.com/media/75-${n}?format=jpg&name=orig`),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('expands ready tiles immediately and rechecks only unresolved tiles still on the grid', async () => {

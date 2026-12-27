@@ -14,6 +14,9 @@
 
 ### Fixed
 
+- Restore photos from swipeable X and Twitter posts in feeds, profiles and individual posts. Keep the correct photo order and let **Open on X** reach each slide. When X reuses a feed post on its own page, show its photos without carrying over unrelated posts.
+- Find additional photos for each post in the X and Twitter Photos grid using post data the page has already loaded. Match each cover, fill gaps after partial viewer visits and expand new rows as you scroll without opening posts.
+- Stop old page scans after reloading the extension so navigating back and forth no longer triggers requests from a disconnected extension.
 - Restore the **Saved** badge and tint after a page reload or rescan when an image’s original link matches a completed download in the current Chrome session. Check additional photos as they appear without fetching originals or changing selections.
 - Skip inline emoji images and sprite sheets such as X’s Twemoji sprite during generic page scans, even when the image is large enough to pass the size filter.
 
