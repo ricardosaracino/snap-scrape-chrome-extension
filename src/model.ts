@@ -77,6 +77,7 @@ export interface Item extends Media {
   selected: boolean;
   isGif?: boolean;
   thumbnailIsFile?: boolean;
+  fileSize?: number;
   result?: Result | 'downloading';
   reason?: string;
 }
@@ -143,6 +144,7 @@ export function feedOffset(
 
 export type GalleryAction =
   | Selection
+  | { type: 'fileSizes'; keys: string[] }
   | { type: 'autoSelect'; enabled: boolean }
   | { type: 'scrollSync'; enabled: boolean; align: boolean }
   | { type: 'scroll'; anchor: ScrollAnchor; position?: GalleryPosition }
@@ -154,6 +156,7 @@ export type ResultUpdate = {
   session: string;
   key: string;
   result?: Item['result'] | 'declined';
+  fileSize?: number;
   reason?: string;
 };
 
@@ -173,6 +176,7 @@ export interface Feed {
 
 export type FeedUpdate =
   | Feed
+  | { type: 'fileSize'; session: string; key: string; fileSize: number }
   | { type: 'savedImages'; session: string; keys: string[] }
   | { type: 'feedPosition'; position: FeedPosition }
   | { type: 'viewer'; key?: string }

@@ -481,6 +481,8 @@ async function attach() {
         grid.followFeed(update.position);
       } else if (update.type === 'viewer') {
         grid.setActivePhoto(update.key);
+      } else if (update.type === 'fileSize' && update.session === target?.source.session) {
+        grid.fileSize(update.key, update.fileSize);
       } else if (update.type === 'savedImages' && update.session === target?.source.session) {
         grid.restoreSaved(update.keys);
       } else if (update.type === 'result' && update.session === target?.source.session) {

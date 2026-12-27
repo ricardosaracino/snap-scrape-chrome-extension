@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Show the original file size in small white text with a black outline and shadow at the bottom left of each gallery thumbnail. Reuse image metadata or check headers for nearby thumbnails, then use Chrome’s final size after a save. Leave the label blank when the size is unknown.
+
 ### Improved
 
 - Hide the selected and saved counts in the gallery while keeping them available to screen readers. Show the failure count alongside **Retry** only when downloads fail.

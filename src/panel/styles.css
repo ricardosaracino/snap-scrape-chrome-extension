@@ -507,10 +507,15 @@ body:has(#options-menu:popover-open) #options {
 }
 
 .open-photo,
-.result {
+.result,
+.file-size {
   --inset: 8px;
   --badge-size: clamp(12px, 10px + 1.5cqi, 14px);
   position: absolute;
+}
+
+.open-photo,
+.result {
   right: var(--inset);
 }
 
@@ -645,6 +650,21 @@ body:has(#options-menu:popover-open) #options {
   border: none;
 }
 
+.file-size {
+  bottom: var(--inset);
+  left: var(--inset);
+  z-index: 1;
+  color: #fff;
+  font-size: min(12px, var(--badge-size));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  text-align: left;
+  -webkit-text-stroke: 2px #000;
+  paint-order: stroke fill;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+
 .result {
   top: var(--inset);
   z-index: 1;
@@ -715,9 +735,15 @@ body:has(#options-menu:popover-open) #options {
 @container (width < 96px) {
   /* Leave the center of the smallest thumbnails clear for selection. */
   .open-photo,
-  .result {
+  .result,
+  .file-size {
     --inset: 6px;
     --badge-size: 10px;
+  }
+
+  /* Stack the unit below the number to leave room for Open on X. */
+  .photo .file-size {
+    width: min-content;
   }
 
   .saved,

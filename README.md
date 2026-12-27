@@ -135,6 +135,8 @@ Some sites reveal the original download link only when an image is ready to down
 
 ### Results and recovery
 
+The bottom left of each thumbnail shows the file size when available. Snap Scrape uses the original image’s size, even when the gallery shows a smaller preview. If the site doesn’t provide a size, the corner stays blank until Chrome reports one after saving.
+
 Look at the top right of each thumbnail. Declining another copy leaves the previous badge in place.
 
 - **✓ Saved** means Chrome confirmed the download. The thumbnail has a light fuchsia tint. Find the file in Chrome’s downloads. [See all seven saved photos](assets/screenshots/panel-saved.png).

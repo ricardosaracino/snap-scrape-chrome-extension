@@ -68,6 +68,16 @@ export class Gallery {
           media.candidates?.some((url) => url !== media.thumbnail && urlFormat(url) === 'gif');
 
         if (item) {
+          // The same gallery slot can acquire a different original during a rescan.
+          if (
+            item.thumbnail !== media.thumbnail ||
+            item.previewOnly !== media.previewOnly ||
+            item.candidates?.length !== media.candidates?.length ||
+            item.candidates?.some((url, index) => url !== media.candidates?.[index])
+          ) {
+            item.fileSize = undefined;
+          }
+
           Object.assign(item, media, { isGif });
         } else {
           const next = { ...media, key, post: id, selected: this.autoSelect, isGif };
@@ -190,7 +200,7 @@ export class Gallery {
     }
   }
 
-  applyResult({ key, result, reason }: ResultUpdate) {
+  applyResult({ key, result, reason, fileSize }: ResultUpdate) {
 
     const item = this.items.get(key);
 
@@ -207,6 +217,10 @@ export class Gallery {
     const clearSelection = result === 'saved' || result === 'declined';
 
     const wasSelected = item.selected;
+
+    if (result === 'saved' && fileSize !== undefined && fileSize > 0) {
+      item.fileSize = fileSize;
+    }
 
     if (clearSelection) {
       item.selected = false;

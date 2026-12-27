@@ -12,6 +12,7 @@ export interface Entry {
   duplicateSelection?: number;
   format?: string;
   downloadId?: number;
+  fileSize?: number;
   error?: string;
 }
 

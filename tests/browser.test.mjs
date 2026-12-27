@@ -581,6 +581,9 @@ async function checkDenseMediaScroll(panel, page) {
     }
     assert.equal(await panel.inspect('document.querySelector(".tile").offsetWidth'), size);
     await checkThumbnailCorner(panel, '.open-photo', 'bottom', size === 64 ? 6 : 8);
+    if (size === 64) {
+      await checkFileSize(panel, '.tile', '1.5 MB', 6);
+    }
     // Align an interior row with the lower edge, then reverse before reaching the end.
     const last = await panel.inspect(`(() => {
       const view = ${viewport};
@@ -626,6 +629,24 @@ async function checkThumbnailTints(panel) {
       : tile.querySelector('.saved') ? 'oklch(0.74 0.238 322.16 / 0.18)' : 'rgba(0, 0, 0, 0)';
     return overlay.backgroundColor === expected && overlay.pointerEvents === 'none';
   })`), 'failed thumbnails are red, saved thumbnails are fuchsia and tints let clicks through');
+}
+
+async function checkFileSize(panel, selector, expected, inset = 8) {
+  await until(() => panel.inspect(`document.querySelector('${selector} .file-size')?.textContent === '${expected}'`),
+    'file size ' + expected + ' on ' + selector);
+  assert.ok(await panel.inspect(`(() => {
+    const tile = document.querySelector('${selector}');
+    const label = tile.querySelector('.file-size');
+    const style = getComputedStyle(label);
+    const bounds = tile.getBoundingClientRect();
+    const rect = label.getBoundingClientRect();
+    const viewer = tile.parentElement.querySelector('.open-photo');
+    return label.checkVisibility() && tile.ariaDescription.includes(label.textContent) &&
+      rect.left - bounds.left === ${inset} && bounds.bottom - rect.bottom === ${inset} &&
+      (!viewer || rect.right < viewer.getBoundingClientRect().left) &&
+      style.color === 'rgb(255, 255, 255)' && style.webkitTextStrokeColor === 'rgb(0, 0, 0)' &&
+      style.textShadow !== 'none' && parseFloat(style.fontSize) <= 12 && style.pointerEvents === 'none';
+  })()`), 'the outlined white size fits at bottom left and lets clicks through');
 }
 
 async function checkFailureToast(panel, message) {
@@ -791,6 +812,7 @@ async function fixtures() {
   const firstThumbnail = Promise.withResolvers();
   const active = new Map();
   const hits = [];
+  const sizeChecks = [];
   let peak = 0;
 
   /**
@@ -801,6 +823,13 @@ async function fixtures() {
     const url = new URL(req.url, 'http://localhost');
     const index = Number.parseInt(url.pathname.split('/').pop(), 10);
     res.setHeader('Cache-Control', 'no-store');
+    if (req.method === 'HEAD') {
+      sizeChecks.push(url.pathname);
+      if (url.pathname.startsWith('/file/')) {
+        res.writeHead(405).end();
+        return;
+      }
+    }
     if (url.pathname === '/') {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(
@@ -812,10 +841,12 @@ async function fixtures() {
       }
       const dims = index % 2 ? 'width="180" height="120"' : 'width="120" height="180"';
       res.setHeader('Content-Type', 'image/svg+xml');
-      res.end(`<svg xmlns="http://www.w3.org/2000/svg" ${dims} viewBox="0 0 180 120" preserveAspectRatio="xMidYMid slice">
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" ${dims} viewBox="0 0 180 120" preserveAspectRatio="xMidYMid slice">
       <rect width="180" height="120" fill="hsl(${200 + index * 11} 70% 52%)"/><circle cx="89" cy="46" r="20" fill="#fcd89a"/>
       <path d="M0 90 58 30 120 87 150 49 180 90V120H0Z" fill="#32556d"/>
-      <path d="M0 60 100 106 180 70V120H0Z" fill="#19404b"/></svg>`);
+      <path d="M0 60 100 106 180 70V120H0Z" fill="#19404b"/></svg>`;
+      res.setHeader('Content-Length', Buffer.byteLength(svg));
+      res.end(svg);
     } else if (url.pathname.startsWith('/gif/')) {
       res.setHeader('Content-Type', 'image/gif');
       res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'));
@@ -825,7 +856,11 @@ async function fixtures() {
       res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`);
     } else if (url.pathname.startsWith('/file/')) {
       // Deliberately disagree with .jpg to verify MIME-based filename correction.
-      res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': file.byteLength });
+      // The on-demand retry has no advertised length, even during the transfer.
+      if (index !== 64) {
+        res.setHeader('Content-Length', file.byteLength);
+      }
+      res.writeHead(200, { 'Content-Type': 'image/png' });
       if (req.headers['sec-fetch-dest'] === 'image') {
         res.end(file);
       } else {
@@ -859,6 +894,7 @@ async function fixtures() {
     firstThumbnail,
     active,
     hits,
+    sizeChecks,
     file,
     peak: () => peak,
     reset: () => {
@@ -1127,6 +1163,8 @@ test(
     );
     assert.equal(await panel.inspect('document.querySelector(".tiles").children.length'), 4);
     assert.equal(await panel.inspect('document.querySelector(".tile").offsetWidth'), 160);
+    await until(() => panel.inspect('!!document.querySelector(".tile .file-size")'), 'original file size before download');
+    assert.match(await panel.inspect('document.querySelector(".tile .file-size").textContent'), /^\d+ B$/);
     assert.equal(
       await panel.inspect('getComputedStyle(document.querySelector(".tile img")).objectFit'),
       'contain',
@@ -1444,6 +1482,7 @@ test(
       () => panel.inspect('document.querySelectorAll(".saved").length===13'),
       'thirteen Saved badges',
     );
+    await checkFileSize(panel, '.tile:has(.saved)', '1.8 KB');
     await panel.count(0, 60);
     assert.equal(await panel.summary(), '0 selected · 13 saved · 0 failed');
     await until(() => panel.inspect('document.activeElement.id === "options"'),
@@ -1644,6 +1683,9 @@ test(
     );
     await panel.inspect('document.querySelector("main").scrollTop=10000000');
     await until(lastPhoto, 'virtualized last post');
+    await until(() => panel.inspect('!!document.querySelector(".tiles:last-child .tile:last-child .file-size")'),
+      'file size after scrolling through 5,000 images');
+    assert.ok(!f.sizeChecks.includes('/thumb/2500.svg'), 'size checks skip unmounted rows');
     assert.equal(await panel.inspect('document.querySelector("#sticky-post").innerText'), 'Journey 499');
     assert.ok(await panel.inspect('document.querySelector("#sticky-post input").checked'));
     assert.deepEqual(await center(panel, '#download'), beforeScroll, 'Download stays in place while scrolling');
@@ -1705,6 +1747,7 @@ test(
     await until(() => panel.inspect('document.querySelectorAll(".tile .failed").length === 1'), 'failed image');
     assert.ok(await panel.inspect('!!document.querySelector(".tile:enabled .failed")'));
     await checkThumbnailCorner(panel, '.failed', 'top');
+    assert.ok(await panel.inspect('!document.querySelector(".tile:has(.failed) .file-size")'));
     await checkThumbnailTints(panel);
     await panel.count(2, 2);
     assert.equal(
@@ -1780,11 +1823,14 @@ test(
     }
     assert.equal(await panel.inspect('document.querySelector(".tile").offsetWidth'), 64);
     await checkSavedBadge(panel, 6);
+    await checkFileSize(panel, '.tile:has(.saved)', '1.8 KB', 6);
     await resetZoom(panel);
 
     await panel.click('#none');
     await panel.toggleOptions('#advanced-mode');
     await replaceSource('/missing-again.jpg');
+    assert.ok(await panel.inspect('!document.querySelector(".tile:has(.saved) .file-size")'),
+      'a new file in the same gallery slot drops its previous size');
     await panel.click('.tile:has(.saved)');
     await until(() => panel.inspect('document.querySelector("#retry:enabled")?.checkVisibility()'), 'on-demand failure');
     await checkFailureToast(panel, 'Download failed.');
@@ -1799,6 +1845,7 @@ test(
     assert.ok(await panel.inspect('!document.querySelector("dialog[open]")'));
     f.active.get(64)();
     await until(async () => await panel.summary() === '0 selected · 1 saved · 0 failed', 'on-demand recovery');
+    await checkFileSize(panel, '.tile:has(.saved)', '1.8 KB');
     await panel.count(0, 2);
     assert.equal(await panel.inspect('document.querySelector(".tile:has(.saved)").ariaPressed'), 'false');
     await checkThumbnailTints(panel);
@@ -1949,6 +1996,14 @@ test(
     );
     await context.route(cdn + '**', (route) => {
       const original = route.request().url() === full;
+      if (route.request().method() === 'HEAD') {
+        return route.fulfill({
+          headers: {
+            'access-control-allow-origin': '*', 'content-type': 'image/png',
+            'content-length': original ? '3670016' : '768',
+          }
+        });
+      }
       return route.fulfill({
         contentType: 'image/svg+xml',
         body: `<svg xmlns="http://www.w3.org/2000/svg" width="${original ? 2160 : 620}" height="${original ? 2688 : 772}"/>`,
@@ -1971,6 +2026,7 @@ test(
     );
     await page.goto(postUrl);
     await selectFeed(panel, 2);
+    await checkFileSize(panel, '.tile', '3.5 MB');
     // Exercise real page-world extraction and resolution without sending a fake
     // CDN signature to a remote server through the browser download manager.
     async function resolveFirstImage() {
@@ -2244,9 +2300,18 @@ test(
     t.diagnostic('Chrome saved files from two X authors under their own handles.');
 
     const grid = 'https://x.com/author/media?filter=photo';
-    await context.route('https://pbs.twimg.com/**', (route) =>
-      route.fulfill({ contentType: 'image/png', body: f.file }),
-    );
+    await context.route('https://pbs.twimg.com/**', (route) => {
+      if (route.request().method() === 'HEAD') {
+        const original = new URL(route.request().url()).searchParams.get('name') === 'orig';
+        return route.fulfill({
+          headers: {
+            'access-control-allow-origin': '*', 'content-type': 'image/jpeg',
+            'content-length': original ? '1572864' : '768',
+          }
+        });
+      }
+      return route.fulfill({ contentType: 'image/png', body: f.file });
+    });
     // The native panel has its own network target, separate from the page above.
     const previews = [];
     const interceptPreview = ({ method, params }) => {
@@ -2374,6 +2439,7 @@ test(
     }
 
     await checkPreviews(['240x240', 'small', 'small', '240x240']);
+    await checkFileSize(panel, '.tile:has(.saved)', '1.5 MB');
     await panel.size(800);
     for (let i = 0; i < 4; i++) {
       await panel.click('#larger');
@@ -2384,6 +2450,7 @@ test(
       await panel.click('#larger');
     }
     await checkPreviews(['medium', 'medium', 'medium', '240x240']);
+    await checkFileSize(panel, '.tile:has(.saved)', '1.5 MB');
     assert.ok(await panel.inspect(`!document.images[3].srcset &&
       document.images[3].currentSrc === document.images[3].src`));
     assert.deepEqual(new Set(previews), new Set(['240x240', 'small', 'medium']));

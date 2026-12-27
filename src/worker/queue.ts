@@ -35,6 +35,9 @@ export interface Transfer {
   id: number;
   state: 'in_progress' | 'complete' | 'interrupted';
   mime?: string;
+  fileSize?: number;
+  totalBytes?: number;
+  bytesReceived?: number;
   error?: string;
 }
 
@@ -124,11 +127,15 @@ function terminal(entry: Entry, file?: Transfer) {
 
   if (file?.state === 'in_progress') {
     entry.state = 'transferring';
+    entry.fileSize = file.totalBytes;
   } else if (
     file?.state === 'complete' &&
     (!file.mime || !!format || file.mime === 'application/octet-stream')
   ) {
     entry.state = 'saved';
+    entry.fileSize = [file.fileSize, file.bytesReceived, file.totalBytes, entry.fileSize].find(
+      (bytes) => bytes !== undefined && bytes > 0,
+    );
   } else if (file?.error === 'USER_CANCELED') {
     entry.state = 'cancelled';
   } else {
@@ -961,8 +968,13 @@ export class Queue {
     } else if (skipGif(batch, entry, imageFormat(file.mime ?? ''))) {
       await this.effects.cancel(id);
       await this.advance(batch, [entry]);
-    } else if (file.mime && !this.mimes.has(entry)) {
-      this.mimes.set(entry, file.mime);
+    } else {
+      // A parallel completion event can omit the length from the initial response.
+      entry.fileSize = file.totalBytes;
+
+      if (file.mime && !this.mimes.has(entry)) {
+        this.mimes.set(entry, file.mime);
+      }
     }
   }
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- See the file size at the bottom left of each thumbnail when available.
 - Keep the Saved badge and tint on recognized images after refreshing the page.
 - Hide selected and saved counts in the gallery. Show the failure count when you can retry a download.
 - See a brief message and a red tint on failed downloads.

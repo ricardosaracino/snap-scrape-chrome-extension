@@ -167,12 +167,23 @@ const queues = new TabQueues(stores, {
 
     await chrome.downloads.cancel(id).catch(() => undefined);
   },
-  report(batch, entry, result) {
+  async report(batch, entry, result) {
+
+    let fileSize = entry.fileSize;
 
     if (result === 'failed' || result === 'skipped') {
       console.warn(`${imageLabel(batch, entry)} ${result}`, entry.error);
     } else if (result === 'saved') {
       console.log(`${imageLabel(batch, entry)} saved`);
+
+      // For chunked transfers Chrome can omit the final size from the change event.
+      if (!fileSize && entry.downloadId !== undefined) {
+        const [file] = await chrome.downloads.search({ id: entry.downloadId }).catch(() => []);
+
+        if (file) {
+          fileSize = file.fileSize > 0 ? file.fileSize : file.bytesReceived;
+        }
+      }
     }
 
     void page(batch.target, {
@@ -180,6 +191,7 @@ const queues = new TabQueues(stores, {
       session: batch.target.source.session,
       key: entry.key,
       result,
+      fileSize: result === 'saved' ? fileSize : undefined,
       reason: entry.error,
     }).catch(() => undefined);
   },
@@ -213,20 +225,28 @@ chrome.action.onClicked.addListener(({ id: tabId }) => {
   void chrome.runtime.sendMessage({ type: 'attach', tabId }).catch(() => undefined);
 });
 
-chrome.downloads.onChanged.addListener(({ id, state, mime, error, filename }) => {
+chrome.downloads.onChanged.addListener(
+  ({ id, state, mime, error, filename, fileSize, totalBytes }) => {
 
-  const current = state?.current;
+    const current = state?.current;
 
-  const finished = current === 'complete' || current === 'interrupted';
+    const finished = current === 'complete' || current === 'interrupted';
 
-  if (filename?.current || finished) {
-    naming.get(id)?.resolve();
-  }
+    if (filename?.current || finished) {
+      naming.get(id)?.resolve();
+    }
 
-  if (finished) {
-    void queues.changed(id, { state: current, mime: mime?.current, error: error?.current });
-  }
-});
+    if (finished) {
+      void queues.changed(id, {
+        state: current,
+        mime: mime?.current,
+        error: error?.current,
+        fileSize: fileSize?.current,
+        totalBytes: totalBytes?.current,
+      });
+    }
+  },
+);
 
 chrome.downloads.onErased.addListener((id) => {
 

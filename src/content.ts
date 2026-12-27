@@ -1,5 +1,6 @@
 import { choose } from './adapters';
 import { type Adapter, type Found } from './adapters/common';
+import { FileSizes } from './file-sizes';
 import { Gallery } from './gallery';
 import {
   fromWorker,
@@ -44,6 +45,7 @@ function install() {
   let adapter: Adapter;
   let session: Session;
   let gallery: Gallery;
+  let sizes: FileSizes | undefined;
   let activePhoto: string | undefined;
   let blockReason: string | undefined;
   let timer: number | undefined;
@@ -71,6 +73,13 @@ function install() {
     for (const port of panels) {
       port.postMessage(update);
     }
+  }
+
+  function stopSizes() {
+
+    sizes?.stop();
+
+    sizes = undefined;
   }
 
   function setScrollSync(enabled: boolean) {
@@ -401,6 +410,8 @@ function install() {
 
     setScrollSync(false);
 
+    stopSizes();
+
     revision?.abort();
 
     window.clearTimeout(timer);
@@ -619,6 +630,7 @@ function install() {
 
       if (!panels.size) {
         setScrollSync(false);
+        stopSizes();
       }
     });
 
@@ -645,6 +657,12 @@ function install() {
 
       if (action.type === 'autoSelect') {
         gallery.autoSelect = action.enabled;
+      } else if (action.type === 'fileSizes') {
+        sizes ??= new FileSizes(adapter, (key, fileSize) => {
+
+          publish({ type: 'fileSize', session: session.id, key, fileSize });
+        });
+        sizes.update(action.keys, gallery.items);
       } else if (action.type === 'scrollSync') {
         setScrollSync(action.enabled);
 
@@ -702,6 +720,7 @@ function install() {
     if (!chrome.runtime?.id) {
       observer.disconnect();
       setScrollSync(false);
+      stopSizes();
       revision?.abort();
       window.clearInterval(poll);
 

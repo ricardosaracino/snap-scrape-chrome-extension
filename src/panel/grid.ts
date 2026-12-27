@@ -51,11 +51,41 @@ interface Preview {
   initialCount: number;
 }
 
-function status(tile: HTMLButtonElement, { result, reason }: Item, locked: boolean) {
+function formatFileSize(bytes: number) {
+
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+
+  let unit = 0;
+
+  while (Math.round(bytes) >= 1024 && unit < units.length - 1) {
+    bytes /= 1024;
+    unit++;
+  }
+
+  return Number(bytes.toFixed(bytes < 10 ? 1 : 0)) + ' ' + units[unit];
+}
+
+function status(tile: HTMLButtonElement, { result, reason, fileSize }: Item, locked: boolean) {
 
   const existing = tile.querySelector('.result');
 
   const description = result ? reason || labels[result] : '';
+
+  const size = fileSize ? formatFileSize(fileSize) : '';
+
+  if (size) {
+    let label = tile.querySelector('.file-size');
+
+    if (!label) {
+      label = document.createElement('span');
+      label.className = 'file-size';
+      tile.append(label);
+    }
+
+    if (label.textContent !== size) {
+      label.textContent = size;
+    }
+  }
 
   // Lock the click immediately, but preserve the previous badge until Chrome starts the copy.
   tile.disabled = locked;
@@ -64,7 +94,9 @@ function status(tile: HTMLButtonElement, { result, reason }: Item, locked: boole
     ? result === 'downloading'
       ? labels.downloading
       : 'Waiting to download'
-    : null;
+    : size
+      ? [description, size].filter(Boolean).join(', ')
+      : null;
 
   if (tile.title === description && (!result || existing?.classList.contains(result))) {
     return;
@@ -172,6 +204,8 @@ export class Grid {
   private mounted = new Map<number, HTMLElement>();
 
   private tiles = new Map<string, HTMLButtonElement>();
+
+  private sizeTimer?: number;
 
   private preferredSize = defaultSize;
 
@@ -818,6 +852,23 @@ export class Grid {
     }
   }
 
+  fileSize(key: string, bytes: number) {
+
+    const item = this.data.items.get(key);
+
+    if (!item) {
+      return;
+    }
+
+    item.fileSize = bytes;
+
+    const tile = this.tiles.get(key);
+
+    if (tile) {
+      status(tile, item, this.locked(item));
+    }
+  }
+
   restoreSaved(keys: string[]) {
 
     for (const item of this.data.restoreSaved(keys)) {
@@ -1358,11 +1409,14 @@ export class Grid {
     this.renderStickyPost(top);
 
     let before: HTMLElement | null = null;
+    let changed = false;
 
     for (const [index, node] of this.mounted) {
       const outside = index < start || index > end;
 
       if (outside && !node.contains(document.activeElement)) {
+        changed = true;
+
         for (const item of this.rows[index].images ?? []) {
           this.tiles.delete(item.key);
         }
@@ -1380,6 +1434,7 @@ export class Grid {
       let node = this.mounted.get(index);
 
       if (!node) {
+        changed = true;
         node = document.createElement('div');
         node.classList.add('row', row.images ? 'tiles' : 'post');
         node.style.top = row.top + 'px';
@@ -1405,6 +1460,14 @@ export class Grid {
       }
 
       before = node;
+    }
+
+    if (changed) {
+      window.clearTimeout(this.sizeTimer);
+      this.sizeTimer = window.setTimeout(() => {
+
+        this.send({ type: 'fileSizes', keys: [...this.tiles.keys()] });
+      }, 100);
     }
 
     this.updateLoading();
@@ -1540,7 +1603,7 @@ export class Grid {
 
     tile.append(image);
 
-    if (item.result || this.pending.has(item.key)) {
+    if (item.fileSize || item.result || this.pending.has(item.key)) {
       status(tile, item, this.locked(item));
     }
 
