@@ -596,6 +596,10 @@ async function checkGalleryReversal(panel, page) {
 
 async function checkXPhotosGrid(panel, page) {
   const url = 'https://x.com/albums/media?filter=photo';
+  const unknown = 'https://pbs.twimg.com/media/album801-1?format=jpg&name=orig';
+  await page.route(unknown, route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="422" height="456"/>',
+  }));
   await page.route(url, route => route.fulfill({
     contentType: 'text/html',
     body: '<main style="min-height:200vh"></main>',
@@ -615,8 +619,10 @@ async function checkXPhotosGrid(panel, page) {
       const cell = document.createElement('div');
       cell.dataset.testid = 'cellInnerDiv';
       for (const id of ids) {
+        const sizes = [[1200, 900], [422, 456], [500, 500], [850, 499]];
         const media = [1, 2, 3, 4].map(i => ({
           type: 'photo', media_url_https: 'https://pbs.twimg.com/media/album' + id + '-' + i + '.jpg',
+          original_info: id === 801 && i === 1 ? undefined : { width: sizes[i - 1][0], height: sizes[i - 1][1] },
         }));
         entities[id] = { id_str: String(id), extended_entities: { media } };
         const tile = document.createElement('li');
@@ -638,6 +644,25 @@ async function checkXPhotosGrid(panel, page) {
     await panel.inspect('Array.from(document.images, image => new URL(image.src).pathname)'),
     [801, 802, 803, 804, 805].flatMap(id => [1, 2, 3, 4].map(n => `/media/album${id}-${n}`)),
   );
+  await panel.toggleOptions('#ignore-small');
+  await panel.count(0, 10);
+  assert.deepEqual(
+    await panel.inspect('Array.from(document.images, image => new URL(image.src).pathname)'),
+    [801, 802, 803, 804, 805].flatMap(id => [1, 3].map(n => `/media/album${id}-${n}`)),
+  );
+
+  // With no size in the post, the actual original settles the filter when resolved.
+  await panel.click('.tile');
+  await panel.count(1, 10);
+  await panel.click('#download');
+  await panel.count(0, 9);
+  await until(() => panel.inspect('!document.querySelector("dialog[open]")'), 'small original skipped');
+  await rescan(panel);
+  await panel.count(0, 9);
+  await panel.toggleOptions('#ignore-small');
+  await panel.count(1, 20);
+  assert.match(await panel.inspect('document.querySelector(".tile:has(.skipped)").title'), /422 × 456/);
+  await page.unroute(unknown);
   assert.equal(await page.getAttribute('body', 'data-clicks'), '0');
   assert.equal(page.url(), url);
 }

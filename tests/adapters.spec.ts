@@ -705,6 +705,47 @@ describe('X and Twitter', () => {
     expect(readGridPhotos(['61', '62'])).toEqual([{ id: '61', urls }]);
   });
 
+  it.each(['https://x.com/author/media?filter=photo', 'https://x.com/home', 'https://x.com/author/status/81'])(
+    'matches original dimensions to the right X photo on %s', async (url) => {
+      fixture(`<article>${anchor(81, 1)}</article><article>${anchor(82, 1)}${anchor(82, 2)}</article>`, url);
+      const adapter = site(url);
+      const photo = (id: number, index: number, width: number, height: number) => ({
+        type: 'photo', media_url_https: `https://pbs.twimg.com/media/${id}-${index}.jpg`,
+        original_info: { width, height },
+      });
+      const posts = adapter.discover(document);
+      for (const link of document.links) {
+        const media = link.pathname.includes('/81/') ? [photo(81, 1, 422, 456)] : [
+          photo(82, 1, 1200, 900), { type: 'video' }, photo(82, 2, 499, 850),
+        ];
+        Object.assign(link, { __reactProps$fixture: { media } });
+      }
+      vi.stubGlobal('chrome', { runtime: { sendMessage: async ({ ids }: { ids: string[] }) => readGridPhotos(ids) } });
+      try {
+        const expanded = await adapter.expand!(posts, false);
+        expect(expanded.flatMap(post => post.images.map(image => image.originalSize))).toEqual([
+          { width: 422, height: 456 }, { width: 1200, height: 900 }, { width: 499, height: 850 },
+        ]);
+        expect(expanded[0].images[0].thumbnail).toContain('name=small');
+        expect(expanded[0].images[0].candidates?.[0]).toContain('name=orig');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it('keeps looking for additional slides after finding dimensions for the cover', () => {
+    fixture(anchor(83, 1), 'https://x.com/author/media');
+    const urls = [1, 2].map(n => `https://pbs.twimg.com/media/83-${n}.jpg`);
+    const media = urls.map(media_url_https => ({ type: 'photo', media_url_https }));
+    const original_info = { width: 422, height: 456 };
+    Object.assign(document.links[0], {
+      __reactProps$fixture: { media: [{ ...media[0], original_info }] },
+      __reactFiber$fixture: { memoizedProps: { tweet: { id_str: '83', media } } },
+    });
+    expect(readGridPhotos(['83'])).toEqual([{ id: '83', urls, sizes: [original_info, null] }]);
+  });
+
   it('reads only matching grid posts from a shared provider above the tile components', () => {
     fixture([70, 71, 72, 73].map(id => anchor(id, 1)).join(''), 'https://x.com/author/media?filter=photo');
     const urls = (id: number) => [1, 2, 3, 4].map(n => `https://pbs.twimg.com/media/${id}-${n}.jpg`);

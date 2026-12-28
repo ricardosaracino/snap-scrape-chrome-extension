@@ -8,6 +8,7 @@ export interface GridRequest {
 export interface GridPhotos {
   id: string;
   urls: string[];
+  sizes?: ({ width: number; height: number } | null)[];
 }
 
 // Runs in the page world. A media grid tile can render only its first photo while
@@ -83,7 +84,9 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
     return;
   }
 
-  function photos(props: Props | undefined, id: string) {
+  const covers = new Map<string, GridPhotos>();
+
+  function photos(props: Props | undefined, id: string): GridPhotos | undefined {
 
     if (!props || (props.tweetId && props.tweetId !== id)) {
       return;
@@ -110,16 +113,43 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
       post.media,
       props.media,
     ]) {
-      if (!Array.isArray(media) || media.length < 2) {
+      if (!Array.isArray(media)) {
         continue;
       }
 
-      const urls = media
-        .filter((file) => file?.type === 'photo' && typeof file.media_url_https === 'string')
-        .map((file) => file.media_url_https);
+      const files = media.filter(
+        (file) => file?.type === 'photo' && typeof file.media_url_https === 'string',
+      );
+
+      // Keep dimensions paired with their photos after removing videos. The
+      // rendered thumbnail can be much smaller than the original.
+      const sizes = files.map(({ original_info }) => {
+
+        const { width, height } = original_info ?? {};
+
+        return Number.isSafeInteger(width) &&
+        width > 0 &&
+        Number.isSafeInteger(height) &&
+        height > 0
+          ? { width, height }
+          : null;
+      });
+
+      const urls = files.map((file) => file.media_url_https);
+
+      // A cover with dimensions must not stop the search for carousel slides.
+      const cover = covers.get(id);
 
       if (urls.length > 1) {
-        return urls;
+        if (cover?.urls[0] === urls[0]) {
+          sizes[0] ??= cover?.sizes?.[0] ?? null;
+        }
+
+        return sizes.some(Boolean) ? { id, urls, sizes } : { id, urls };
+      }
+
+      if (sizes[0] && !cover) {
+        covers.set(id, { id, urls, sizes });
       }
     }
 
@@ -150,16 +180,18 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
     // Read one snapshot per scan and look up only IDs with matching grid links.
     tweets ??= findTweets(node);
 
-    let urls =
+    let post =
       photos(tweets?.[id], id) ?? (props ? photos(Reflect.get(anchor, props), id) : undefined);
 
     // A reused link can point at the previous render of its component.
-    for (let depth = 0; node && !urls && depth < 24; depth++, node = node.return) {
-      urls = photos(node.memoizedProps, id) ?? photos(node.alternate?.memoizedProps, id);
+    for (let depth = 0; node && !post && depth < 24; depth++, node = node.return) {
+      post = photos(node.memoizedProps, id) ?? photos(node.alternate?.memoizedProps, id);
     }
 
-    if (urls) {
-      results.push({ id, urls });
+    post ??= covers.get(id);
+
+    if (post) {
+      results.push(post);
       wanted.delete(id);
 
       if (!wanted.size) {

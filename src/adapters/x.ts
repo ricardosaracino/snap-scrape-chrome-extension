@@ -289,22 +289,59 @@ export const twitter: Site = {
           continue;
         }
 
-        const images = [...post.images];
+        const images = new Map(post.images.map((image) => [image.id, image]));
 
-        // The first photo is already present with its live thumbnail and dimensions.
-        for (let index = 1; index < result.urls.length; index++) {
-          addImage(images, mediaFor(result.urls[index], index));
+        let changed = false;
+
+        for (const [index, url] of result.urls.entries()) {
+          const photo = index === 0 ? first : mediaFor(url, index);
+
+          if (!photo) {
+            continue;
+          }
+
+          const existing = images.get(photo.id);
+
+          if (!existing && !mediaGrid) {
+            continue;
+          }
+
+          const size = result.sizes?.[index];
+
+          // Preserve the live preview, including its URL and position, when
+          // the page supplies original dimensions for a photo we already saw.
+          if (
+            size &&
+            Number.isSafeInteger(size.width) &&
+            size.width > 0 &&
+            Number.isSafeInteger(size.height) &&
+            size.height > 0
+          ) {
+            images.set(photo.id, {
+              ...(existing ?? photo),
+              originalSize: { width: size.width, height: size.height },
+            });
+            changed = true;
+          } else if (!existing) {
+            images.set(photo.id, photo);
+            changed = true;
+          }
         }
 
-        if (images.length > post.images.length) {
-          images.sort((a, b) => a.position - b.position);
-          expanded.push({ ...post, images });
+        if (changed) {
+          expanded.push({
+            ...post,
+            images: [...images.values()].sort((a, b) => a.position - b.position),
+          });
         }
 
-        tiles.delete(post.id);
+        // A cover can arrive with dimensions before the rest of its carousel.
+        if (result.urls.length > 1) {
+          tiles.delete(post.id);
+        }
       }
 
-      if (retry && tiles.size) {
+      if (mediaGrid && retry && tiles.size) {
         // React can attach the photo list after the thumbnail without a DOM mutation.
         window.setTimeout(() => {
 
@@ -337,7 +374,7 @@ export const twitter: Site = {
           ? 'Sign in on X, then open the profile or timeline.'
           : undefined,
       compare: mediaGrid ? visualOrder : undefined,
-      expand: mediaGrid ? expand : undefined,
+      expand: focus ? undefined : expand,
       region: (element) => element.closest(tweet + ',' + grid) ?? element,
       discover(root) {
 

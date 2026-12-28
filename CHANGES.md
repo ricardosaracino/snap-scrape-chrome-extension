@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- Hide undersized originals in the gallery when **Ignore small images** is on. Use original photo dimensions from X and Twitter posts, including individual carousel slides, and check files with unknown dimensions when downloading. Keep small previews of larger originals visible and remember confirmed sizes across rescans.
 - Restore photos from swipeable X and Twitter posts in feeds, profiles and individual posts. Keep the correct photo order and let **Open on X** reach each slide. When X reuses a feed post on its own page, show its photos without carrying over unrelated posts.
 - Find additional photos for each post in the X and Twitter Photos grid using post data the page has already loaded. Match each cover, fill gaps after partial viewer visits and expand new rows as you scroll without opening posts.
 - Stop old page scans after reloading the extension so navigating back and forth no longer triggers requests from a disconnected extension.

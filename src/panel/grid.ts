@@ -721,9 +721,10 @@ export class Grid {
 
   private hidden(item: Item) {
 
+    const size = item.originalSize ?? (item.thumbnailIsFile ? item : undefined);
+
     return (
-      (this.ignoreGifs && item.isGif) ||
-      (this.ignoreSmall && item.thumbnailIsFile && isSmall(item.width, item.height))
+      (this.ignoreGifs && item.isGif) || (this.ignoreSmall && isSmall(size?.width, size?.height))
     );
   }
 

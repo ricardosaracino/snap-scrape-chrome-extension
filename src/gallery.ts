@@ -69,12 +69,19 @@ export class Gallery {
 
         if (item) {
           // The same gallery slot can acquire a different original during a rescan.
-          if (
-            item.thumbnail !== media.thumbnail ||
+          const changedOriginal =
             item.previewOnly !== media.previewOnly ||
             item.candidates?.length !== media.candidates?.length ||
-            item.candidates?.some((url, index) => url !== media.candidates?.[index])
+            item.candidates?.some((url, index) => url !== media.candidates?.[index]);
+
+          if (
+            changedOriginal ||
+            (item.thumbnail !== media.thumbnail && !media.candidates?.length)
           ) {
+            item.originalSize = undefined;
+          }
+
+          if (changedOriginal || item.thumbnail !== media.thumbnail) {
             item.fileSize = undefined;
           }
 

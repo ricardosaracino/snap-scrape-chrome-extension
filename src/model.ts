@@ -60,6 +60,7 @@ export interface Media {
   thumbnail: string;
   width?: number;
   height?: number;
+  originalSize?: { width: number; height: number };
   candidates?: string[];
   previewOnly?: boolean;
 }

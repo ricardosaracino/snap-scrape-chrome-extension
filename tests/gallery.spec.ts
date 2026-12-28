@@ -25,6 +25,22 @@ it('keeps page elements and adapter links out of new and refreshed groups', () =
   });
 });
 
+it('keeps original dimensions across preview changes and clears them for a replacement file', () => {
+  const gallery = new Gallery();
+  const group = post('A', 1);
+  const image = group.images[0];
+  image.candidates = ['https://photos.test/first.jpg'];
+  gallery.merge([group]);
+  const item = gallery.groups.get('A')!.images[0];
+  item.originalSize = { width: 422, height: 456 };
+  image.thumbnail = 'https://photos.test/another-preview.jpg';
+  gallery.merge([group]);
+  expect(item.originalSize).toEqual({ width: 422, height: 456 });
+  image.candidates = ['https://photos.test/second.jpg'];
+  gallery.merge([group]);
+  expect(item.originalSize).toBeUndefined();
+});
+
 it('rejects a stale selection and only checks known originals for a multi-image download', () => {
   const gallery = new Gallery();
   const group = post('A', 5);

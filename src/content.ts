@@ -4,6 +4,7 @@ import { FileSizes } from './file-sizes';
 import { Gallery } from './gallery';
 import {
   fromWorker,
+  isSmall,
   panelTabId,
   type FeedUpdate,
   type GalleryAction,
@@ -563,6 +564,8 @@ function install() {
 
     try {
 
+      const candidates = item.candidates;
+
       const result = await adapter.resolve({ ...item }, signal);
 
       navigate();
@@ -575,9 +578,25 @@ function install() {
         return { kind: 'error', reason: 'Resolution stopped' };
       }
 
-      return result.kind === 'ready'
-        ? { ...result, author: gallery.groups.get(item.post)?.author }
-        : result;
+      if (result.kind !== 'ready') {
+        return result;
+      }
+
+      const group = gallery.groups.get(item.post);
+
+      // Some pages expose only a preview until the download is resolved.
+      // Remember the actual dimensions for filtering, including after a rescan.
+      if (group && item.candidates === candidates && result.url !== item.thumbnail) {
+        const wasSmall = isSmall(item.originalSize?.width, item.originalSize?.height);
+
+        item.originalSize = { width: result.width, height: result.height };
+
+        if (wasSmall !== isSmall(result.width, result.height)) {
+          sendGroups([group]);
+        }
+      }
+
+      return { ...result, author: group?.author };
 
     } catch {
 
