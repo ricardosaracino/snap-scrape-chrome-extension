@@ -1020,7 +1020,8 @@ async function fixtures() {
 
 test(
   'native action, selection, virtualization, real Chrome transfers, close, reopen and cancel',
-  { timeout: 90000 },
+  // Shared runners need more time for the full session. Keep each interaction's deadline unchanged.
+  { timeout: process.env.GITHUB_ACTIONS === 'true' ? 240000 : 90000 },
   async (t) => {
     const f = await fixtures();
     const root = await mkdtemp(join(tmpdir(), 'snap-scrape-browser-'));
