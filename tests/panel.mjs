@@ -35,8 +35,24 @@ export async function until(check, description, timeout = 10000) {
   assert.fail('Timed out waiting for ' + description);
 }
 
+// Remember the first target for each page, before two tabs can share a URL.
+const actionTargets = new WeakMap();
+
+export async function openPanel(cdp, id, page, tabId) {
+  if (!actionTargets.has(page)) {
+    const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] });
+    const target = targetInfos.find((info) => info.url === page.url());
+    assert.ok(target, 'source tab for the extension action');
+    actionTargets.set(page, target.targetId);
+  }
+  await cdp.send('Extensions.triggerAction', { id, targetId: actionTargets.get(page) });
+  const panel = await connectPanel(cdp, `chrome-extension://${id}/panel.html?tabId=${tabId}`);
+  await until(() => panel.inspect('!!document.querySelector("#rows")'), 'panel load');
+  return panel;
+}
+
 // The native panel is a separate browser target. It is not a tab in Playwright.
-export async function connectPanel(cdp, url) {
+async function connectPanel(cdp, url) {
   const { targetId } = await until(
     async () =>
       (await cdp.send('Target.getTargets')).targetInfos.find((info) => info.url === url),
@@ -70,7 +86,10 @@ export async function connectPanel(cdp, url) {
       });
       cdp
         .send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify(command) })
-        .catch(reject);
+        .catch((error) => {
+          stop();
+          reject(error);
+        });
     });
   }
 
@@ -142,6 +161,12 @@ export function center(panel, selector, index = 0) {
 }
 
 export const tileCenter = (panel, index) => center(panel, '.tile', index);
+
+export async function clickAt(panel, selector, index = 0, modifiers = 0) {
+  const point = await center(panel, selector, index);
+  await mouse(panel, 'mousePressed', point, modifiers);
+  await mouse(panel, 'mouseReleased', point, modifiers);
+}
 
 export function mouse(panel, type, point, modifiers = 0) {
   return panel.send('Input.dispatchMouseEvent', {

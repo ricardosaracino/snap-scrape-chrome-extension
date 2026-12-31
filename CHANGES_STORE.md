@@ -2,14 +2,14 @@
 
 ## Unreleased
 
-- Hide images under 500 px wide or tall as soon as their original size is known when **Ignore small images** is on.
-- See more photos from multi-image X and Twitter posts in feeds and on the Photos tab without opening each post.
-- See the file size at the bottom left of each thumbnail when available.
-- Keep the Saved badge and tint on recognized images after refreshing the page.
-- Hide selected and saved counts in the gallery. Show the failure count when you can retry a download.
-- See a brief message and a red tint on failed downloads.
-- Retry and Download now have matching fuchsia buttons with arrow icons.
-- Skip emoji images, including the large emoji sheet on X.
+## [0.2.3] - Draft
+
+- Find more photos from multi-image X posts without opening each post.
+- Scroll the gallery and X feed together behind an open photo. Opening or closing it keeps your place.
+- See dates, file sizes, download status and a heart on liked X posts.
+- Keep saved checkmarks and tints after refreshing. Retry failed downloads marked in red.
+- Skip emoji. With Ignore small images on, hide originals under 500 px wide or tall.
+- Browse large galleries with fewer unnecessary updates.
 
 ## [0.2.2] - Draft
 

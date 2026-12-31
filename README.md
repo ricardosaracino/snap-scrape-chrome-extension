@@ -29,7 +29,7 @@ npm run build
 2. Click **Load unpacked** and choose the generated `dist/` directory.
 3. Open a web page, sign in if needed, and click **Snap Scrape** in the extensions menu or toolbar. This starts a scan of that tab and loads previews directly from image hosts.
 
-Each tab gets its own gallery, selection and download queue. [Duplicate detection](#duplicate-downloads) works across tabs. After editing the code, rebuild and click **Reload** on the extension card.
+Each tab gets its own gallery, selection and download queue. [Duplicate detection](#duplicate-downloads) works across tabs. After editing the code, rebuild and click **Reload** on the extension card. Reopen Snap Scrape from the toolbar in any tab that was already open to start a fresh scan.
 
 ## Gallery controls
 
@@ -75,7 +75,11 @@ When you scroll the synced gallery down, X follows the photo at the bottom right
 
 Keep scrolling down at the end of the synced gallery to load more posts. If all thumbnails fit in the panel, scroll down over the gallery or focus it and press **Page Down** to catch up to the last photo and continue browsing.
 
-**Open on X** (↗) works even when sync is off. Click the arrow at the bottom right of a thumbnail to view the photo without selecting or downloading it. Choose another photo from the same post to move through the carousel. Choose a different post and Snap Scrape closes the previous viewer before opening the new photo. Click **×** on the active thumbnail to return to the feed with your gallery position and selections intact.
+A filled heart at the bottom left means X reports the post as liked. All photos from that post share the indicator. The heart stays visible when you hover over a thumbnail or focus it with **Tab** to reveal **Open on X** at the bottom right. The gallery never changes your likes.
+
+**Open on X** (↗) works even when sync is off. Click the arrow to view the photo without selecting or downloading it. Choose another photo from the same post to move through the carousel. Choose a different post and Snap Scrape closes the previous viewer before opening the new photo. Click **×** on the active thumbnail to return to the feed with your selections intact.
+
+With **Scroll sync** on, scrolling the gallery moves the X feed behind the open photo. Scrolling that feed moves the gallery right away. Scrolling inside the photo dialog leaves the gallery in place. Opening or closing the photo keeps your current gallery position.
 
 If X has unloaded a post, Snap Scrape tries its last known position. If the photo is still missing, scroll to the post on X and try again. If the panel can’t return to the feed, use the close button on X.
 
@@ -135,11 +139,11 @@ Some sites reveal the original download link only when an image is ready to down
 
 ### Results and recovery
 
-The bottom left of each thumbnail shows the file size when available. Snap Scrape uses the original image’s size, even when the gallery shows a smaller preview. If the site doesn’t provide a size, the corner stays blank until Chrome reports one after saving.
+The top left of each thumbnail shows the **post date · file size** when available. The size refers to the original image, even when the gallery shows a smaller preview. If the image host doesn’t report a size, Chrome can supply it after saving. Smaller thumbnails stack the date and size. The smallest show only the size.
 
-Look at the top right of each thumbnail. Declining another copy leaves the previous badge in place.
+Download status appears at the top right of each thumbnail. Declining another copy leaves the previous badge in place.
 
-- **✓ Saved** means Chrome confirmed the download. The thumbnail has a light fuchsia tint. Find the file in Chrome’s downloads. [See all seven saved photos](assets/screenshots/panel-saved.png).
+- **✓ Saved** means Chrome confirmed the download. The thumbnail has a light fuchsia tint. On small thumbnails, the checkmark appears on its own. Find the file in Chrome’s downloads. [See all seven saved photos](assets/screenshots/panel-saved.png).
 - An **orange triangle** marks a skipped image, such as a file below the size limit or a preview without an available original. Hover for the reason.
 - A **red cross** and a red tint mark a failed download. A brief message appears in the gallery. Hover over the thumbnail for details or click **Retry** to download just the failed images again.
 
@@ -189,11 +193,11 @@ npm run test:browser
 npm audit
 ```
 
-The Chromium test exercises the native side panel, drag selection, a 5,000-image gallery, concurrent tabs, duplicate confirmations, file transfers, retries, cancellation and worker recovery. Local fixtures cover two-way scrolling between X and the gallery, hover, keyboard focus and opening and closing a multi-photo post. The test checks that Sync settings carries preferences to new tabs and that restarting Chromium clears them.
+The [unit tests](tests) cover image discovery, repeated scans, file sizes, selection, download ordering and worker recovery. The [Chromium test](tests/browser.test.mjs) exercises the native side panel with local pages that reproduce X, Patreon and generic galleries. It checks two-way scrolling behind the X photo viewer, drag selection, a 5,000-image gallery, concurrent tabs, duplicate confirmations, real file transfers, retries and cancellation. It also checks that Sync settings carries preferences to new tabs and that restarting Chromium clears them.
 
 ### Project layout
 
-- The [content script](src/content.ts) chooses a [site adapter](src/adapters/index.ts), watches the page and updates the [gallery](src/gallery.ts).
+- The [content script](src/content.ts) chooses a [site adapter](src/adapters/index.ts) and watches the page. The [gallery](src/gallery.ts) tracks changed posts and their order so repeated scans can skip unnecessary panel updates. [File size checks](src/file-sizes.ts) share requests for the same original and keep up to 512 recent lookups per active gallery.
 - The [panel](src/panel/index.ts) handles settings and download prompts. Its [grid](src/panel/grid.ts) renders rows around the viewport and handles selections.
 - The [worker](src/worker/index.ts) connects Chrome’s download events to [per-tab queues](src/worker/queue.ts). The [shared pool](src/worker/pool.ts) limits concurrency and checks active transfers. The [session store](src/worker/store.ts) saves queue progress, timestamps and up to 64 URL fingerprints per SHA-256 first byte across 256 buckets.
 - The [build script](scripts/build.mjs) reads the Chrome target and icon paths from [the manifest](src/manifest.json). It lists the files to package so leftover files in `dist/` stay out of the ZIP. Store graphics, social previews, artwork and favicons live under `assets`.
@@ -201,7 +205,7 @@ The Chromium test exercises the native side panel, drag selection, a 5,000-image
 
 ### Regenerate screenshots
 
-Run both commands after changing the visible UI. Each builds the extension and opens a [local gallery](tests/fixtures/gallery.html) of [15 photos](tests/fixtures/photos/README.md). The capture script zooms out one step to 128 px to fit five columns and turns off **Ignore small images** in its temporary profile to include the 320 px photos. It saves seven photos, verifies the count and removes the temporary files. The photos and screenshots stay out of `dist/`.
+Run both commands after changing the UI or version. Each builds the extension and opens a [local gallery](tests/fixtures/gallery.html) of [15 photos](tests/fixtures/photos/README.md). The [capture script](tests/screenshots.mjs) zooms out one step to 128 px to fit five columns and turns off **Ignore small images** in its temporary profile to include the 320 px photos. It checks the dates, file sizes and Settings version, saves seven photos, verifies the saved count and removes the temporary files. The photos and screenshots stay out of `dist/`.
 
 | Command                     | Output                                                                                                                                                                                              |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -214,7 +218,7 @@ The README screenshots capture the extension directly at 730 × 705 px, without 
 
 Regenerate the [screenshots](#regenerate-screenshots) after a UI or version change. Run `npm run release` to lint, check formatting, run unit tests, validate the store images and test a fresh extraction of the ZIP in Chromium. Use `npm run package` for a local build without the test suite.
 
-Both commands check that `src/manifest.json`, `package.json` and `package-lock.json` have the same version. For 0.2.2, they write `release/snap-scrape-chrome-extension-0.2.2.zip` and a standalone `release/privacy.html`. The [full changelog](CHANGES.md) and [Chrome Web Store notes](CHANGES_STORE.md) track the same version.
+Both commands check that `src/manifest.json`, `package.json` and `package-lock.json` have the same version. For 0.2.3, they write `release/snap-scrape-chrome-extension-0.2.3.zip` and a standalone `release/privacy.html`. The [full changelog](CHANGES.md) and [Chrome Web Store notes](CHANGES_STORE.md) track the same version.
 
 The [store submission guide](STORE.md) includes the description, artwork, permission justifications, data disclosures and reviewer instructions. Packaging is local. No script publishes the extension or the policy.
 

@@ -25,6 +25,36 @@ it('keeps page elements and adapter links out of new and refreshed groups', () =
   });
 });
 
+it('publishes metadata and position changes without disturbing pending or completed lookups', () => {
+  const gallery = new Gallery();
+  const group = { ...post('A', 2), postedAt: '2025-09-14', liked: true };
+  group.images[0].candidates = [group.images[0].thumbnail];
+  gallery.merge([group]);
+  const current = gallery.groups.get('A')!;
+  const first = current.images[0];
+  const { candidates } = first;
+  first.fileSize = 2048;
+  first.originalSize = { width: 1024, height: 768 };
+  first.selected = true;
+  first.result = 'saved';
+  const copy = structuredClone(group);
+  expect(gallery.merge([copy])).toEqual([]);
+  copy.liked = false;
+  expect(gallery.merge([copy])).toEqual([current]);
+  expect(current.liked).toBe(false);
+  copy.images[0].position = 2;
+  expect(gallery.merge([copy])).toEqual([current]);
+  expect(current.images[1]).toBe(first);
+  expect(first.candidates).toBe(candidates);
+  expect(first).toMatchObject({
+    fileSize: 2048, originalSize: { width: 1024, height: 768 }, selected: true, result: 'saved',
+  });
+  copy.images[0].originalSize = { width: 422, height: 456 };
+  expect(gallery.merge([copy])).toEqual([current]);
+  expect(first.originalSize).toEqual(copy.images[0].originalSize);
+  expect(gallery.merge([structuredClone(copy)])).toEqual([]);
+});
+
 it('keeps original dimensions across preview changes and clears them for a replacement file', () => {
   const gallery = new Gallery();
   const group = post('A', 1);
@@ -33,12 +63,18 @@ it('keeps original dimensions across preview changes and clears them for a repla
   gallery.merge([group]);
   const item = gallery.groups.get('A')!.images[0];
   item.originalSize = { width: 422, height: 456 };
+  item.fileSize = 100;
   image.thumbnail = 'https://photos.test/another-preview.jpg';
   gallery.merge([group]);
   expect(item.originalSize).toEqual({ width: 422, height: 456 });
+  expect(item.fileSize).toBe(100);
   image.candidates = ['https://photos.test/second.jpg'];
   gallery.merge([group]);
   expect(item.originalSize).toBeUndefined();
+  expect(item.fileSize).toBeUndefined();
+  delete image.candidates;
+  gallery.merge([group]);
+  expect(item.candidates).toBeUndefined();
 });
 
 it('rejects a stale selection and only checks known originals for a multi-image download', () => {
@@ -293,6 +329,11 @@ it('inserts a newly discovered neighbor ahead of unmounted later posts', () => {
   gallery.merge([post('A'), post('C'), post('D')]);
   gallery.merge([post('B')], ['A', 'B']);
   expect(gallery.order).toEqual(['A', 'B', 'C', 'D']);
+  const order = gallery.order;
+  expect(gallery.merge([post('B')], ['A', 'B'])).toEqual([]);
+  expect(gallery.order).toBe(order);
+  expect(gallery.merge([], ['B', 'A'])).toEqual([]);
+  expect(gallery.order).toEqual(['B', 'A', 'C', 'D']);
 });
 
 it('keeps selection in page order when a complete scan reorders posts', () => {
@@ -309,8 +350,10 @@ it('keeps selection in page order when a complete scan reorders posts', () => {
 it('merges 5,000 images twice and applies bulk selection to every row', () => {
   const gallery = new Gallery();
   const posts = Array.from({ length: 500 }, (_, i) => post(String(i)));
-  gallery.merge(posts);
-  gallery.merge(posts);
+  expect(gallery.merge(posts)).toHaveLength(500);
+  const order = gallery.order;
+  expect(gallery.merge(structuredClone(posts))).toEqual([]);
+  expect(gallery.order).toBe(order);
   expect(gallery.items.size).toBe(5000);
   gallery.select({ type: 'select', selected: false });
   expect(gallery.selection()).toHaveLength(0);

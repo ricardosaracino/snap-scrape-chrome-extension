@@ -69,8 +69,13 @@ h2 {
   --button-gap: 6px;
   flex: none;
   gap: var(--button-gap);
-  padding: 4px 8px;
+  padding: 3px 8px;
   color: var(--primary);
+}
+
+.actions svg {
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
 }
 
 #sticky-post {
@@ -111,19 +116,15 @@ h2 {
 }
 
 .tools {
+  --toolbar-icon-size: 24px;
   display: flex;
   align-items: center;
   gap: inherit;
 }
 
 .tools button {
-  width: 32px;
+  width: var(--toolbar-button-size);
   padding: 4px;
-}
-
-.tools svg {
-  width: 22px;
-  height: 22px;
 }
 
 .thumbnail-size,
@@ -149,11 +150,11 @@ button {
 }
 
 .gallery-controls button {
-  height: 30px;
+  height: var(--toolbar-button-size);
   border-radius: 999px;
 }
 
-button:not(.tile):hover:enabled {
+button:not(.tile, .open-photo):hover:enabled {
   background: var(--surface);
 }
 
@@ -344,6 +345,8 @@ body:has(#options-menu:popover-open) #options {
 
 #viewport {
   --toolbar-gap: 16px;
+  --toolbar-icon-size: 22px;
+  --toolbar-button-size: 32px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -507,38 +510,96 @@ body:has(#options-menu:popover-open) #options {
 }
 
 .open-photo,
+.liked,
 .result,
-.file-size {
+.metadata {
   --inset: 8px;
-  --badge-size: clamp(12px, 10px + 1.5cqi, 14px);
+  --badge-size: clamp(12px, 8px + 1.75cqi, 18px);
   position: absolute;
 }
 
-.open-photo,
-.result {
+@container (width >= 192px) {
+  .open-photo,
+  .liked,
+  .result,
+  .metadata {
+    --inset: 12px;
+  }
+}
+
+@container (width >= 320px) {
+  .open-photo,
+  .liked,
+  .result,
+  .metadata {
+    --inset: 16px;
+  }
+}
+
+.result,
+.open-photo {
   right: var(--inset);
 }
 
-.open-photo svg,
+.liked,
+.metadata {
+  left: var(--inset);
+}
+
+.metadata,
+.result {
+  top: var(--inset);
+}
+
+.open-photo,
+.liked,
 .result {
   font-size: var(--badge-size);
 }
 
 .open-photo svg,
+.liked,
 .result svg {
   width: 1.6em;
   height: 1.6em;
+  max-width: var(--toolbar-icon-size);
+  max-height: var(--toolbar-icon-size);
+}
+
+.open-photo,
+.liked {
+  bottom: var(--inset);
 }
 
 .open-photo {
-  bottom: var(--inset);
-  padding: calc(0.4 * var(--badge-size));
-  background: #09090bdb;
+  padding: 0;
   color: var(--text);
+}
+
+/* Expand the hit area without making the arrow look larger than the heart. */
+.open-photo::before {
+  content: '';
+  position: absolute;
+  inset: max(-0.4em, (100% - var(--toolbar-button-size)) / 2);
 }
 
 .open-photo:is(:hover, :focus-visible) {
   color: var(--primary);
+}
+
+.liked {
+  z-index: 1;
+  fill: currentColor;
+  stroke: #000;
+  paint-order: stroke fill;
+  color: var(--x-like);
+  pointer-events: none;
+}
+
+.open-photo svg,
+.liked,
+.result svg {
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 1px 1px #000);
 }
 
 .open-photo:not(.close-photo) use,
@@ -547,7 +608,7 @@ body:has(#options-menu:popover-open) #options {
 }
 
 @media (hover: hover) {
-  .photo:not(:hover, :focus-within) .open-photo:not(.close-photo) {
+  .photo:not(:hover, :has(:focus-visible)) .open-photo:not(.close-photo) {
     opacity: 0;
     pointer-events: none;
   }
@@ -650,44 +711,32 @@ body:has(#options-menu:popover-open) #options {
   border: none;
 }
 
-.file-size {
-  bottom: var(--inset);
-  left: var(--inset);
+.metadata,
+.result {
   z-index: 1;
+  display: flex;
+  align-items: center;
   color: #fff;
-  font-size: min(12px, var(--badge-size));
-  font-variant-numeric: tabular-nums;
   line-height: 1.2;
-  text-align: left;
   -webkit-text-stroke: 2px #000;
   paint-order: stroke fill;
   text-shadow: 0 1px 2px #000;
   pointer-events: none;
 }
 
+.metadata {
+  font-size: var(--badge-size);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  white-space: pre;
+}
+
 .result {
-  top: var(--inset);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  padding: 0.2em;
-  background: #09090bcc;
-  border-radius: 6px;
+  gap: 0.25em;
 }
 
 .result svg {
   stroke-width: 3.5;
-}
-
-.saved,
-.downloading {
-  gap: 0.25em;
-  padding: 0.45em 0.7em 0.45em 0.5em;
-  border-radius: 999px;
-  background: #09090bdb;
-  color: #fff;
-  font-weight: 500;
-  line-height: 1;
 }
 
 .saved svg,
@@ -714,11 +763,38 @@ body:has(#options-menu:popover-open) #options {
   }
 }
 
-@container (width < 144px) {
-  .downloading {
-    padding: 0.45em;
+/* Give the date and size separate lines when they share a narrow row with a status. */
+@container (width < 320px) {
+  .metadata:has(.post-date) ~ .downloading span {
+    display: none;
+  }
+}
+
+@container (width < 224px) {
+  .metadata:has(~ .result) {
+    flex-direction: column;
+    align-items: start;
   }
 
+  .metadata:has(~ .result) .separator {
+    display: none;
+  }
+}
+
+@container (width < 192px) {
+  .metadata:not(:empty) ~ .downloading span {
+    display: none;
+  }
+}
+
+@container (width < 144px) {
+  .metadata {
+    flex-direction: column;
+    align-items: start;
+  }
+
+  .separator,
+  .metadata:not(:empty) ~ .saved span,
   .downloading span {
     display: none;
   }
@@ -735,21 +811,24 @@ body:has(#options-menu:popover-open) #options {
 @container (width < 96px) {
   /* Leave the center of the smallest thumbnails clear for selection. */
   .open-photo,
+  .liked,
   .result,
-  .file-size {
+  .metadata {
     --inset: 6px;
     --badge-size: 10px;
   }
 
-  /* Stack the unit below the number to leave room for Open on X. */
-  .photo .file-size {
-    width: min-content;
+  .post-date {
+    display: none;
   }
 
-  .saved,
-  .downloading {
+  .metadata:has(~ .result) .file-size {
+    width: min-content;
+    white-space: normal;
+  }
+
+  .result {
     gap: 2px;
-    padding: 4px;
   }
 
   .saved svg,
@@ -1014,13 +1093,12 @@ progress::-webkit-progress-value {
     padding-inline: 5px;
   }
 
-  .tools button {
-    width: 28px;
+  .tools {
+    --toolbar-icon-size: 22px;
   }
 
-  .tools svg {
-    width: 20px;
-    height: 20px;
+  .tools button {
+    width: 28px;
   }
 
   .gallery-controls button {
@@ -1035,6 +1113,7 @@ progress::-webkit-progress-value {
 
   #viewport {
     --toolbar-gap: 9px;
+    --toolbar-icon-size: 20px;
   }
 
   .gallery-controls,
@@ -1061,7 +1140,6 @@ progress::-webkit-progress-value {
     gap: 4px;
   }
 
-  .actions svg,
   .download-actions svg {
     width: 18px;
   }

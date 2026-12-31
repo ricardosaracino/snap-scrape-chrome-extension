@@ -115,6 +115,7 @@ describe('Patreon galleries', () => {
           ${photos.map((src) => `<div><img data-tag="gallery-image" src="${src}"></div>`).join('')}
           <div data-testid="full-post-wrapper">
             <h1 data-tag="post-title">A small lake</h1>
+            <time datetime="2026-05-10"></time>
             <a href="/Creator"><img src="/profile.jpg"></a>
             <a data-tag="post-attachment-link" href="/file?post_id=101">Photos.zip</a>
             <div data-tag="comment-field"><img data-tag="gallery-image" src="/other.jpg"></div>
@@ -128,7 +129,7 @@ describe('Patreon galleries', () => {
     expect(adapter.context.handle).toBe('Creator');
     const posts = adapter.discover(document);
     expect(posts).toHaveLength(1);
-    expect(posts[0]).toMatchObject({ id: '101', title: 'A small lake', author: 'Creator' });
+    expect(posts[0]).toMatchObject({ id: '101', title: 'A small lake', author: 'Creator', postedAt: '2026-05-10' });
     const images = items(posts);
     expect(images.map((image) => image.thumbnail)).toEqual(photos);
     const requests = imageRequests();
@@ -642,6 +643,36 @@ describe('X and Twitter', () => {
     }
   });
 
+  it('reads the date and Like status of the matching article without acting on it or its quote', () => {
+    const url = 'https://x.com/home';
+    const date = '2026-05-10T12:00:00Z';
+    fixture(`<article>
+      <a href="/author/status/51"><time datetime="${date}"></time></a>
+      ${anchor(51, 1)}
+      <div role="link">${anchor(52, 1)}<button data-testid="like"></button></div>
+      <button data-testid="unlike"></button>
+    </article>`, url);
+    const feed = site(url);
+    const posts = feed.discover(document);
+    expect(posts[0]).toMatchObject({ id: '51', postedAt: date, liked: true });
+    expect(posts[1].liked).toBeUndefined();
+    const own = document.querySelector<HTMLButtonElement>('button[data-testid="unlike"]')!;
+    const click = vi.spyOn(own, 'click');
+    own.setAttribute('data-testid', 'like');
+    expect(feed.discover(document)[0].liked).toBe(false);
+    own.setAttribute('aria-pressed', 'true');
+    expect(feed.discover(document)[0].liked).toBe(true);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('dates an X media tile from its post ID when no time is rendered', () => {
+    const url = 'https://x.com/author/media';
+    const date = '2026-01-10T11:00:00.000Z';
+    const id = String(BigInt(Date.parse(date) - 1288834974657) << 22n);
+    fixture(anchor(51, 1).replace('/status/51/', '/status/' + id + '/'), url);
+    expect(site(url).discover(document)[0].postedAt).toBe(date);
+  });
+
   it('tries the saved position but never opens a recycled link to a different post', async () => {
     const url = 'https://x.com/author/media';
     fixture(anchor(51, 1), url);
@@ -734,16 +765,39 @@ describe('X and Twitter', () => {
     },
   );
 
-  it('keeps looking for additional slides after finding dimensions for the cover', () => {
+  it('keeps cover dimensions, date and Like state when another component supplies more slides', () => {
     fixture(anchor(83, 1), 'https://x.com/author/media');
     const urls = [1, 2].map(n => `https://pbs.twimg.com/media/83-${n}.jpg`);
     const media = urls.map(media_url_https => ({ type: 'photo', media_url_https }));
     const original_info = { width: 422, height: 456 };
+    const postedAt = '2026-04-02T12:00:00Z';
     Object.assign(document.links[0], {
-      __reactProps$fixture: { media: [{ ...media[0], original_info }] },
+      __reactProps$fixture: { media: [{ ...media[0], original_info }], created_at: postedAt, favorited: true },
       __reactFiber$fixture: { memoizedProps: { tweet: { id_str: '83', media } } },
     });
-    expect(readGridPhotos(['83'])).toEqual([{ id: '83', urls, sizes: [original_info, null] }]);
+    expect(readGridPhotos(['83'])).toEqual([{ id: '83', urls, sizes: [original_info, null], postedAt, liked: true }]);
+  });
+
+  it('updates a single-photo post when X supplies only Like status and no dimensions', async () => {
+    const url = 'https://x.com/author/media';
+    fixture(anchor(84, 1), url);
+    const adapter = site(url);
+    const data = new Gallery();
+    const posts = adapter.discover(document);
+    const media = [{ type: 'photo', media_url_https: 'https://pbs.twimg.com/media/84-1.jpg' }];
+    const tweet = { rest_id: '84', legacy: { media, favorited: true } };
+    Object.assign(document.links[0], { __reactProps$fixture: { tweet } });
+    vi.stubGlobal('chrome', { runtime: { sendMessage: async ({ ids }: { ids: string[] }) => readGridPhotos(ids) } });
+    try {
+      data.merge(await adapter.expand!(posts, true));
+      data.merge(posts);
+      expect(data.groups.get('84')?.liked).toBe(true);
+      tweet.legacy.favorited = false;
+      data.merge(await adapter.expand!(posts, true));
+      expect(data.groups.get('84')?.liked).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('reads only matching grid posts from a shared provider above the tile components', () => {
@@ -963,6 +1017,13 @@ describe('X and Twitter', () => {
     const posts = adapter.discover(document);
     expect(posts.map((post) => post.id)).toEqual(['2', '3']);
     expect(posts[1].images.map((item) => item.position)).toEqual([0, 1]);
+    for (const anchor of document.querySelectorAll('a')) {
+      expect(anchor.getBoundingClientRect).toHaveBeenCalledTimes(1);
+    }
+    vi.mocked(document.querySelector('a')!.getBoundingClientRect).mockReturnValue({
+      left: 0, top: -100,
+    } as DOMRect);
+    expect(adapter.discover(document).map((post) => post.id)).toEqual(['3', '2']);
     expect(site('https://x.com/home').context.handle).toBe('X');
   });
 });
@@ -1008,6 +1069,7 @@ describe('generic pages', () => {
     const base = 'https://example.test/';
     fixture(
       `<article id="album"><h2><a href="/spring">Spring</a></h2>
+        <time datetime="2026-03-20"></time>
         <img src="/a.jpg"><img src="/b.jpg">
         <figure><img src="/c.jpg"><figcaption>Lake</figcaption></figure>
       </article>
@@ -1016,7 +1078,9 @@ describe('generic pages', () => {
     );
     const adapter = site(base);
     const [album, coast] = adapter.discover(document);
-    expect(album).toMatchObject({ id: 'album', title: 'Spring', permalink: base + 'spring' });
+    expect(album.postedAt).toBe('2026-03-20');
+    expect(coast.postedAt).toBeUndefined();
+    expect(album).toMatchObject({ id: 'album', title: 'Spring' });
     expect(album.images).toHaveLength(3);
     expect(coast).toMatchObject({ id: 'coast', title: 'Coast' });
 
@@ -1024,8 +1088,12 @@ describe('generic pages', () => {
     link.textContent = 'Summer';
     link.href = '/summer';
     const [updated] = adapter.discover(document);
-    expect(updated).toMatchObject({ id: 'album', title: 'Summer', permalink: base + 'summer' });
+    expect(updated).toMatchObject({ id: 'album', title: 'Summer' });
     expect(updated.images).toEqual(album.images);
+    document.querySelector('article')!.removeAttribute('id');
+    expect(adapter.discover(document)[0].id).toBe('example.test/summer');
+    link.href = '/fall?signature=private';
+    expect(adapter.discover(document)[0].id).toBe('example.test/fall');
   });
 
   it('collects the whole creator homepage and downloads signed images as shown', async () => {

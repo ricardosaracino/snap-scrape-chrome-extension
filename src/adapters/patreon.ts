@@ -8,6 +8,7 @@ import {
   fullLink,
   imageSize,
   pathKey,
+  postDate,
   preview,
   regions,
   responsiveSources,
@@ -33,9 +34,7 @@ function identify(card: Element, single?: string) {
 
   const link = card.querySelector<HTMLAnchorElement>('a[href*="/posts/"]');
 
-  const url = parseWebUrl(link?.getAttribute('href'), document.baseURI);
-
-  const path = url?.pathname;
+  const path = parseWebUrl(link?.getAttribute('href'), document.baseURI)?.pathname;
 
   // The full post has its title and gallery in sibling containers, with no self-link.
   const primary =
@@ -53,7 +52,7 @@ function identify(card: Element, single?: string) {
     text(card.querySelector('h1,h2,h3,[role="heading"]')) ||
     text(link);
 
-  return { id, permalink: url?.href, title };
+  return { id, title };
 }
 
 function locked(card: Element) {
@@ -334,7 +333,7 @@ export const patreon: Site = {
             continue;
           }
 
-          const { id, permalink, title } = identify(card, single);
+          const { id, title } = identify(card, single);
 
           if (!id || !title || (single && id !== single)) {
             continue;
@@ -347,8 +346,8 @@ export const patreon: Site = {
             found.push({
               anchor: card,
               id,
-              permalink: single ? url.origin + url.pathname : permalink,
               title,
+              postedAt: postDate(card),
               author: handle,
               images,
             });

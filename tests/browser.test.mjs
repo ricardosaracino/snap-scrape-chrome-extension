@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { center, connectPanel, launchBrowser, mouse, tileCenter, until } from './panel.mjs';
+import { center, clickAt, launchBrowser, mouse, openPanel, tileCenter, until } from './panel.mjs';
 
 const fuchsia400 = 'oklch(0.74 0.238 322.16)';
 
@@ -83,9 +83,7 @@ async function checkStickyPost(panel) {
   await panel.count(1, 50);
   assert.ok(await panel.inspect('document.querySelector("#sticky-post input").indeterminate'));
   for (const [control, count] of [['.title', 0], ['input', 10]]) {
-    const point = await center(panel, '#sticky-post ' + control);
-    await mouse(panel, 'mousePressed', point);
-    await mouse(panel, 'mouseReleased', point);
+    await clickAt(panel, '#sticky-post ' + control);
     await panel.count(count, 50);
     assert.equal(await panel.inspect('document.querySelector("#viewport").scrollTop'), start.first);
   }
@@ -173,11 +171,7 @@ async function downloadAgain(panel, multiple = false) {
 const shift = 8;
 const ctrl = 2;
 
-async function clickTile(panel, index, modifiers) {
-  const point = await tileCenter(panel, index);
-  await mouse(panel, 'mousePressed', point, modifiers);
-  await mouse(panel, 'mouseReleased', point, modifiers);
-}
+const clickTile = (panel, index, modifiers) => clickAt(panel, '.tile', index, modifiers);
 
 async function dragTiles(panel, from, to, modifiers, beforeRelease) {
   const start = await tileCenter(panel, from);
@@ -351,7 +345,9 @@ async function checkXPostCarousel(panel, page) {
   </a>`;
   await page.route(home, route => route.fulfill({
     contentType: 'text/html',
-    body: `<main><article data-testid="tweet"><nav role="navigation">
+    body: `<main><article data-testid="tweet">
+      <a href="/author/status/710"><time datetime="2026-05-10T12:00:00Z"></time></a>
+      <button data-testid="like"></button><nav role="navigation">
         <div data-testid="ScrollSnap-SwipeableList"><div data-testid="ScrollSnap-List" role="tablist">
           ${[1, 2, 3, 4].map(i => photo(710, i)).join('')}
         </div></div>
@@ -359,6 +355,23 @@ async function checkXPostCarousel(panel, page) {
   }));
   await page.goto(home);
   await panel.count(0, 5);
+
+  await page.evaluate(() => {
+    const button = document.querySelector('button');
+    button.onclick = () => {
+      document.body.dataset.liked = 'clicked';
+    };
+    button.dataset.testid = 'unlike';
+  });
+  await until(() => panel.inspect(`document.querySelectorAll('.liked').length === 4 &&
+    document.querySelectorAll('.post-date').length === 4 &&
+    document.querySelector('.post-date').dateTime === '2026-05-10T12:00:00.000Z'`),
+    'native X likes and post date apply to all photos in the post');
+  await page.evaluate(() => {
+    document.querySelector('button').dataset.testid = 'like';
+  });
+  await until(() => panel.inspect('!document.querySelector(".liked")'), 'native X unlike removes hearts');
+  assert.equal(await page.getAttribute('body', 'data-liked'), null);
 
   // X can change the route before replacing any articles. The clicked post
   // belongs on the new page, while the other feed posts must stay behind.
@@ -385,6 +398,97 @@ async function checkXPostCarousel(panel, page) {
   await panel.count(0, 5);
 }
 
+async function checkSyncedPhotoViewer(panel, page) {
+  const viewport = 'document.querySelector("#viewport")';
+  const galleryTop = () => panel.inspect(`${viewport}.scrollTop`);
+  const sourceTop = () => page.evaluate(() => document.scrollingElement.scrollTop);
+  const feedTop = await sourceTop();
+  const before = await galleryTop();
+  const open = async () => {
+    await panel.click('.open-photo[data-number="22"]');
+    await until(() => panel.inspect('!!document.querySelector(".close-photo")'), 'open photo with scroll sync');
+    await page.locator('[role="dialog"]').waitFor({ state: 'attached' });
+    await checkScrollSync(panel, true);
+  };
+  const closed = () => until(() => panel.inspect('!document.querySelector(".close-photo")'),
+    'close the active photo');
+
+  // The first viewer locks the document. Later views allow scrolling the feed behind the photo.
+  await page.evaluate(() => {
+    history.scrollRestoration = 'manual';
+    const link = document.querySelectorAll('article a')[21];
+    let lock = true;
+    link.onclick = () => {
+      history.pushState({}, '', link.href);
+      const dialog = document.createElement('div');
+      dialog.role = 'dialog';
+      dialog.style.cssText = 'position:fixed; inset:0; overflow:auto';
+      dialog.innerHTML = '<div style="height:200vh">Photo</div>';
+      globalThis.setTimeout(() => {
+        document.body.append(dialog);
+        if (lock) {
+          document.scrollingElement.scrollTop = 0;
+          lock = false;
+        }
+      }, 80);
+      globalThis.addEventListener('popstate', () => globalThis.setTimeout(() => dialog.remove(), 80),
+        { once: true });
+    };
+  });
+  await panel.inspect(`window.viewerMoved = false;
+    ${viewport}.addEventListener('scroll', () => { window.viewerMoved = true; }, { once: true })`);
+  await open();
+  assert.equal(await sourceTop(), 0);
+  assert.equal(await galleryTop(), before, 'opening a viewer keeps the gallery in place');
+  await panel.click('.close-photo');
+  await closed();
+  // The document can return to its original position after the dialog is gone.
+  await delay(150);
+  await page.evaluate(top => {
+    document.scrollingElement.scrollTop = top;
+  }, feedTop);
+  await delay(200);
+  assert.equal(await panel.inspect('window.viewerMoved'), false, 'restoring the same feed never moves the gallery');
+
+  await page.evaluate(() => {
+    history.scrollRestoration = 'auto';
+  });
+  await open();
+  await panel.inspect(`${viewport}.scrollTop = 310`);
+  await until(async () => await sourceTop() > feedTop, 'the gallery scrolls the feed behind the photo');
+  await delay(400);
+  const synced = await sourceTop();
+  assert.equal(await galleryTop(), 310, 'the background scroll does not echo back into the gallery');
+  assert.equal(await page.locator('[role="dialog"]').evaluate(dialog => dialog.scrollTop), 0);
+  assert.ok(page.url().endsWith('/621/photo/1'), 'scrolling keeps the same photo open');
+  await panel.click('.close-photo');
+  await closed();
+  assert.equal(await galleryTop(), 310, 'closing keeps the latest gallery position');
+  assert.equal(await sourceTop(), synced, 'closing preserves the synced feed position');
+
+  await open();
+  const reopened = await sourceTop();
+  await panel.click('#scroll-sync');
+  await panel.inspect(`${viewport}.scrollTop = 340`);
+  await delay(200);
+  assert.equal(await sourceTop(), reopened, 'turning off sync leaves the feed in place');
+  await panel.click('#scroll-sync');
+  await page.locator('[role="dialog"]').evaluate(dialog => {
+    dialog.scrollTop = 150;
+  });
+  await delay(150);
+  assert.equal(await galleryTop(), 340, 'scrolling inside the dialog leaves the gallery in place');
+  await page.locator('article img').nth(26).evaluate(image => image.scrollIntoView({ block: 'center' }));
+  const moved = await sourceTop();
+  assert.notEqual(moved, reopened);
+  await waitForCenteredPhoto(panel, 26);
+  assert.ok(page.url().endsWith('/621/photo/1'), 'the gallery follows X while the viewer is still open');
+  await page.evaluate(() => history.back());
+  await closed();
+  await waitForCenteredPhoto(panel, 26);
+  assert.equal(await sourceTop(), moved, 'the gallery follows a background scroll without moving X again');
+}
+
 async function checkFeedScroll(panel, page) {
   await panel.size(600, 1200);
   // One source scroll event per gesture, even when loading the first posts.
@@ -407,9 +511,7 @@ async function checkFeedScroll(panel, page) {
   await delay(200);
   assert.equal(await sourceTop(), 0, 'an empty gallery leaves X alone with sync off');
 
-  const sync = await center(panel, '#scroll-sync');
-  await mouse(panel, 'mousePressed', sync);
-  await mouse(panel, 'mouseReleased', sync);
+  await clickAt(panel, '#scroll-sync');
   await checkScrollSync(panel, true);
   assert.ok(await panel.inspect('document.querySelector("#message").textContent.includes("Scroll down here")'));
   await page.evaluate(() => {
@@ -533,7 +635,10 @@ async function checkFeedScroll(panel, page) {
   await panel.inspect(`${viewport}.scrollTop = 150`);
   await delay(200);
   assert.equal(await sourceTop(), 5000, 'the feed stops following the gallery');
+  await page.locator('article img').nth(21).evaluate(image => image.scrollIntoView({ block: 'center' }));
   await panel.click('#scroll-sync');
+  await checkSyncedPhotoViewer(panel, page);
+  await centerPost(13);
 
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
     '<div role="dialog"><a href="/i/flow/login">Sign in</a></div>'));
@@ -694,7 +799,7 @@ async function checkDenseMediaScroll(panel, page) {
       await panel.click('#smaller');
     }
     assert.equal(await panel.inspect('document.querySelector(".tile").offsetWidth'), size);
-    await checkThumbnailCorner(panel, '.open-photo', 'bottom', size === 64 ? 6 : 8);
+    await checkThumbnailCorner(panel, '.open-photo', 'bottom right', size === 64 ? 6 : 8);
     if (size === 64) {
       await checkFileSize(panel, '.tile', '1.5 MB', 6);
     }
@@ -723,17 +828,52 @@ async function checkDenseMediaScroll(panel, page) {
   await panel.count(0, photos.length);
   await resetZoom(panel);
   assert.equal(await panel.inspect('document.querySelector(".tile").offsetWidth'), 160);
+
+  // Two large thumbnails per row can fit inside a single screen of the three-column X grid.
+  await panel.size(1100, 917);
+  for (let i = 0; i < 7; i++) {
+    await panel.click('#larger');
+  }
+  const centerImage = index => page.locator('main img').nth(index).evaluate(image =>
+    image.scrollIntoView({ block: 'center' }));
+  await centerImage(21);
+  await waitForCenteredPhoto(panel, 21);
+  await page.locator('main a').nth(21).evaluate(link => {
+    link.onclick = () => {
+      history.pushState({}, '', link.href);
+      const dialog = document.createElement('div');
+      dialog.role = 'dialog';
+      dialog.style.cssText = 'position:fixed; inset:0';
+      document.body.append(dialog);
+      globalThis.addEventListener('popstate', () => dialog.remove(), { once: true });
+    };
+  });
+  await panel.click('.open-photo[data-number="22"]');
+  await until(() => panel.inspect('!!document.querySelector(".close-photo")'), 'open from Media');
+  const start = await page.evaluate(() => document.scrollingElement.scrollTop);
+  await panel.inspect(`${viewport}.scrollTop += 384`);
+  await until(() => page.evaluate(top => document.scrollingElement.scrollTop > top, start),
+    'a single gallery row scrolls the X grid behind the photo');
+  await centerImage(27);
+  await waitForCenteredPhoto(panel, 27);
+  assert.ok(page.url().endsWith('/921/photo/1'));
+  await page.evaluate(() => history.back());
+  await until(() => page.url() === url, 'return from the photo to Media');
+  await delay(150);
+  await waitForCenteredPhoto(panel, 27);
+  await resetZoom(panel);
   await page.unroute(url);
 }
 
-async function checkThumbnailCorner(panel, selector, edge, inset = 8) {
+async function checkThumbnailCorner(panel, selector, corner, inset = 8) {
+  const [vertical, horizontal] = corner.split(' ');
   const offsets = await panel.inspect(`(() => {
     const icon = document.querySelector('${selector}');
     const tile = icon.closest('.tile, .photo').getBoundingClientRect();
     const rect = icon.getBoundingClientRect();
-    return [tile.right - rect.right, Math.abs(tile.${edge} - rect.${edge})];
+    return [Math.abs(tile.${horizontal} - rect.${horizontal}), Math.abs(tile.${vertical} - rect.${vertical})];
   })()`);
-  assert.deepEqual(offsets, [inset, inset], selector + ' sits at the ' + edge + ' right');
+  assert.deepEqual(offsets, [inset, inset], selector + ' sits at the ' + corner);
 }
 
 async function checkThumbnailTints(panel) {
@@ -753,14 +893,15 @@ async function checkFileSize(panel, selector, expected, inset = 8) {
     const label = tile.querySelector('.file-size');
     const style = getComputedStyle(label);
     const bounds = tile.getBoundingClientRect();
-    const rect = label.getBoundingClientRect();
-    const viewer = tile.parentElement.querySelector('.open-photo');
+    const rect = label.closest('.metadata').getBoundingClientRect();
+    const status = tile.querySelector('.result');
     return label.checkVisibility() && tile.ariaDescription.includes(label.textContent) &&
-      rect.left - bounds.left === ${inset} && bounds.bottom - rect.bottom === ${inset} &&
-      (!viewer || rect.right < viewer.getBoundingClientRect().left) &&
+      rect.left - bounds.left === ${inset} && rect.top - bounds.top === ${inset} &&
+      (!status || rect.right < status.getBoundingClientRect().left) &&
       style.color === 'rgb(255, 255, 255)' && style.webkitTextStrokeColor === 'rgb(0, 0, 0)' &&
-      style.textShadow !== 'none' && parseFloat(style.fontSize) <= 12 && style.pointerEvents === 'none';
-  })()`), 'the outlined white size fits at bottom left and lets clicks through');
+      style.textShadow !== 'none' && style.pointerEvents === 'none' &&
+      (bounds.width >= 320 ? parseFloat(style.fontSize) > 12 : parseFloat(style.fontSize) <= 12);
+  })()`), 'the outlined white size fits at top left and lets clicks through');
 }
 
 async function checkFailureToast(panel, message) {
@@ -770,14 +911,17 @@ async function checkFailureToast(panel, message) {
 }
 
 async function checkSavedBadge(panel, inset) {
-  await checkThumbnailCorner(panel, '.saved', 'top', inset);
+  await checkThumbnailCorner(panel, '.saved', 'top right', inset);
   assert.ok(await panel.inspect(`(() => {
     const badge = document.querySelector('.saved');
     const check = badge.querySelector('svg');
     const tile = badge.closest('.tile').getBoundingClientRect();
     const rect = badge.getBoundingClientRect();
-    return badge.innerText === 'Saved' && check.querySelector('use').getAttribute('href') === '#saved' &&
+    return badge.ariaLabel === 'Saved' && badge.querySelector('span').checkVisibility() === (tile.width >= 144) &&
+      check.checkVisibility() && check.querySelector('use').getAttribute('href') === '#saved' &&
       getComputedStyle(badge).color === 'rgb(255, 255, 255)' &&
+      getComputedStyle(badge).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+      getComputedStyle(badge).webkitTextStrokeColor === 'rgb(0, 0, 0)' &&
       getComputedStyle(check).stroke === 'rgb(255, 255, 255)' &&
       getComputedStyle(check).fill === 'none' &&
       rect.left > tile.left && rect.bottom < tile.top + tile.height / 2 &&
@@ -788,7 +932,7 @@ async function checkSavedBadge(panel, inset) {
 
 async function checkDownloadingBadge(panel, compact = false) {
   await until(() => panel.inspect('!!document.querySelector(".tile:disabled .downloading")'), 'download badge');
-  await checkThumbnailCorner(panel, '.downloading', 'top', compact ? 6 : 8);
+  await checkThumbnailCorner(panel, '.downloading', 'top right', compact ? 6 : 8);
   assert.ok(await panel.inspect(`(() => {
     const badge = document.querySelector('.downloading');
     const tile = badge.closest('.tile');
@@ -802,7 +946,7 @@ async function checkDownloadingBadge(panel, compact = false) {
       getComputedStyle(spinner).color === '${fuchsia400}' &&
       spinner.querySelector('use').getAttribute('href') === '#downloading' &&
       getComputedStyle(spinner).animationName === (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'spin') &&
-      badge.querySelector('span').checkVisibility() === ${!compact} &&
+      badge.querySelector('span').checkVisibility() === (${!compact} && !tile.querySelector('.metadata:not(:empty)')) &&
       rect.left > bounds.left && rect.bottom < bounds.top + bounds.height / 2;
   })()`), 'the locked tile shows an accessible progress badge inside its selection border');
 }
@@ -850,17 +994,35 @@ async function checkPhotoViewer(panel, page, grid) {
   const selection = () => panel.inspect(`Array.from(document.querySelectorAll('.tile[aria-pressed="true"]'),
     tile => tile.dataset.key)`);
   const before = await selection();
-  await checkThumbnailCorner(panel, '.open-photo', 'bottom');
+  await checkThumbnailCorner(panel, '.open-photo', 'bottom right');
   const point = await center(panel, '.open-photo', 2);
   await panel.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+  await until(() => panel.inspect(`(() => {
+    const button = document.querySelector('.open-photo[data-number="3"]');
+    const heart = button.closest('.photo').querySelector('.liked');
+    return button.title === 'Open on X' && getComputedStyle(button).opacity === '1' &&
+      heart?.checkVisibility() && button.getBoundingClientRect().width === heart.getBoundingClientRect().width;
+  })()`), 'hover reveals Open on X while the heart stays visible');
+  assert.equal(await page.getAttribute('body', 'data-clicks'), '0');
+  assert.equal(page.url(), grid);
   await mouse(panel, 'mousePressed', point);
   await mouse(panel, 'mouseReleased', point);
   const active = (n, post = 501, slide = n) => until(async () => page.url().endsWith(`/${post}/photo/${slide}`) &&
       await panel.inspect(`document.querySelector('.close-photo')?.ariaLabel === 'Close image ${n} on X'`),
     'active X photo ' + n);
   await active(3);
-  await checkThumbnailCorner(panel, '.close-photo', 'bottom');
-  await checkScrollSync(panel, null);
+  await checkThumbnailCorner(panel, '.close-photo', 'bottom right');
+  await checkScrollSync(panel, false);
+  await page.evaluate(() => {
+    document.querySelector('[role="dialog"]').insertAdjacentHTML('beforeend',
+      '<article><button data-testid="unlike"></button></article><button id="native-like" data-testid="like"></button>');
+  });
+  await until(() => panel.inspect('!document.querySelector(".liked")'), 'the photo action overrides a reply');
+  await page.evaluate(() => {
+    document.querySelector('#native-like').dataset.testid = 'unlike';
+  });
+  await until(() => panel.inspect('document.querySelectorAll(".liked").length === 3'),
+    'a Like in the native viewer updates every slide');
   assert.equal(await page.getAttribute('body', 'data-clicks'), '3', 'one link and two arrows');
   await panel.count(7, 9);
   assert.deepEqual(await selection(), before);
@@ -1056,21 +1218,7 @@ test(
     const panels = () =>
       worker.evaluate(() => chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] }));
     const tabId = await activeTabId();
-    const actionTargets = new Map();
-    const open = async (source = page, sourceId = tabId) => {
-      // Capture the tab target on first open, before two tabs can share a URL.
-      if (!actionTargets.has(sourceId)) {
-        const { targetId } = (
-          await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] })
-        ).targetInfos.find((t) => t.url === source.url());
-        actionTargets.set(sourceId, targetId);
-      }
-      const targetId = actionTargets.get(sourceId);
-      await cdp.send('Extensions.triggerAction', { id, targetId });
-      const panel = await connectPanel(cdp, `chrome-extension://${id}/panel.html?tabId=${sourceId}`);
-      await until(() => panel.inspect('!!document.querySelector("#rows")'), 'panel load');
-      return panel;
-    };
+    const open = (source = page, sourceId = tabId) => openPanel(cdp, id, source, sourceId);
     assert.equal((await panels()).length, 0);
     let panel = await open();
     const options = (panel) => panel.inspect(
@@ -1157,13 +1305,15 @@ test(
       const settings = getComputedStyle(pill.querySelector('#options svg'));
       const close = getComputedStyle(pill.querySelector('#close svg'));
       return style.backgroundColor === 'rgba(0, 0, 0, 0.85)' && style.opacity === '1' &&
+        box.height === 40 && settings.width === (innerWidth <= 340 ? '20px' : '22px') &&
+        settings.height === settings.width &&
         settings.color === '${fuchsia400}' && close.color === settings.color &&
         close.strokeWidth === settings.strokeWidth &&
         getComputedStyle(pill.querySelector('#sync-settings svg')).strokeWidth === settings.strokeWidth &&
         style.border === '1px solid rgba(255, 255, 255, 0.13)' && parseFloat(style.borderRadius) >= box.height / 2 &&
         box.top - grid.top === 5 && box.left >= grid.left && box.right < grid.right &&
         box.right > grid.left + grid.width / 2 &&
-        controls.every((button, i) => button.width > 0 && button.left >= box.left &&
+        controls.every((button, i) => button.height === 32 && button.width > 0 && button.left >= box.left &&
           button.right <= box.right && (!i || controls[i - 1].right <= button.left) &&
           Math.abs(button.top + button.height / 2 - box.top - box.height / 2) < 1);
     })()`);
@@ -1860,7 +2010,7 @@ test(
     await panel.click('#download');
     await until(() => panel.inspect('document.querySelectorAll(".tile .failed").length === 1'), 'failed image');
     assert.ok(await panel.inspect('!!document.querySelector(".tile:enabled .failed")'));
-    await checkThumbnailCorner(panel, '.failed', 'top');
+    await checkThumbnailCorner(panel, '.failed', 'top right');
     assert.ok(await panel.inspect('!document.querySelector(".tile:has(.failed) .file-size")'));
     await checkThumbnailTints(panel);
     await panel.count(2, 2);
@@ -2239,8 +2389,8 @@ test(
       'skipped result on a previously unmounted thumbnail');
     await panel.inspect('document.querySelector("main").scrollTop = 0');
     await until(() => panel.inspect('!!document.querySelector(".saved")'), 'saved result after scrolling back');
-    await checkThumbnailCorner(panel, '.saved', 'top');
-    await checkThumbnailCorner(panel, '.skipped', 'top');
+    await checkThumbnailCorner(panel, '.saved', 'top right');
+    await checkThumbnailCorner(panel, '.skipped', 'top right');
     assert.equal(
       await panel.inspect('document.querySelector(".skipped").closest(".tile").title'),
       'No high-resolution file',
@@ -2451,6 +2601,7 @@ test(
     await checkXPhotosGrid(panel, page);
     t.diagnostic('X expanded every multi-photo tile in the initial and appended rows without opening any posts.');
     await checkFeedScroll(panel, page);
+    t.diagnostic('Open on X kept scrolling in sync in both directions without moving the photo dialog.');
     assert.equal((await resolveFirstImage()).author, 'TrailPhotos', 'timeline resolution carries the post handle');
 
     const sourceTop = () => page.evaluate(() => document.scrollingElement.scrollTop);
@@ -2519,6 +2670,8 @@ test(
         const tweet = {
           rest_id: String(501 + i),
           legacy: {
+            favorited: true,
+            created_at: '2026-04-02T12:00:00Z',
             extended_entities: {
               media: [
                 media('first.jpg'), media('video.jpg', 'video'), media('second.png'),
@@ -2558,17 +2711,62 @@ test(
 
     await checkPreviews(['240x240', 'small', 'small', '240x240']);
     await checkFileSize(panel, '.tile:has(.saved)', '1.5 MB');
+    for (const size of [128, 96, 64]) {
+      await panel.click('#smaller');
+      const point = await center(panel, '.tile:has(.saved)');
+      await panel.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      assert.ok(await panel.inspect(`(() => {
+        const tile = document.querySelector('.tile:has(.saved)');
+        const status = tile.querySelector('.saved');
+        const heart = tile.querySelector('.liked').getBoundingClientRect();
+        const button = tile.nextElementSibling;
+        const arrow = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(arrow.left - 2, arrow.top + arrow.height / 2);
+        return tile.offsetWidth === ${size} && status.ariaLabel === 'Saved' &&
+          status.querySelector('svg').checkVisibility() && heart.right < arrow.left &&
+          arrow.width === heart.width && arrow.height === heart.height && hit.closest('button') === button &&
+          tile.querySelector('.metadata').getBoundingClientRect().right < status.getBoundingClientRect().left;
+      })()`), 'compact X thumbnails keep four corners separate and the arrow easy to click at ' + size + ' px');
+    }
+    await resetZoom(panel);
     await panel.size(800);
     for (let i = 0; i < 4; i++) {
       await panel.click('#larger');
     }
     await checkPreviews(['small', 'small', 'small', 'small']);
+    await checkSavedBadge(panel, 12);
+    await checkThumbnailCorner(panel, '.open-photo', 'bottom right', 12);
     await panel.size(810, 900, 2);
     for (let i = 0; i < 4; i++) {
       await panel.click('#larger');
     }
     await checkPreviews(['medium', 'medium', 'medium', '240x240']);
-    await checkFileSize(panel, '.tile:has(.saved)', '1.5 MB');
+    await checkSavedBadge(panel, 16);
+    await checkFileSize(panel, '.tile:has(.saved)', '1.5 MB', 16);
+    await checkThumbnailCorner(panel, '.open-photo', 'bottom right', 16);
+    await panel.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    await checkThumbnailCorner(panel, '.liked', 'bottom left', 16);
+    assert.ok(await panel.inspect(`(() => {
+      const tile = document.querySelector('.tile:has(.saved)');
+      const meta = tile.querySelector('.metadata');
+      const heart = tile.querySelector('.liked');
+      const heartStyle = getComputedStyle(heart);
+      const savedIcon = tile.querySelector('.saved svg');
+      const menuIcon = document.querySelector('#options svg').getBoundingClientRect();
+      return document.querySelectorAll('.liked').length === 3 &&
+        document.querySelectorAll('.post-date').length === 3 &&
+        meta.querySelector('time').dateTime === '2026-04-02T12:00:00.000Z' &&
+        meta.textContent.endsWith(' · 1.5 MB') &&
+        getComputedStyle(tile.querySelector('.saved')).fontSize === getComputedStyle(meta).fontSize &&
+        heartStyle.pointerEvents === 'none' && heartStyle.stroke === 'rgb(0, 0, 0)' &&
+        heartStyle.filter !== 'none' && heartStyle.filter === getComputedStyle(savedIcon).filter &&
+        heart.checkVisibility() && heartStyle.fill === 'rgb(249, 24, 128)' &&
+        heart.getBoundingClientRect().width === menuIcon.width &&
+        savedIcon.getBoundingClientRect().width <= menuIcon.width &&
+        tile.nextElementSibling.getBoundingClientRect().width === heart.getBoundingClientRect().width &&
+        getComputedStyle(tile.nextElementSibling).opacity === '0';
+    })()`), 'only matching photos show a read-only pink heart with a black outline, post date and size');
+    t.diagnostic('Large tiles kept the heart and Open on X the same size as the toolbar icons.');
     assert.ok(await panel.inspect(`!document.images[3].srcset &&
       document.images[3].currentSrc === document.images[3].src`));
     assert.deepEqual(new Set(previews), new Set(['240x240', 'small', 'medium']));
@@ -3327,10 +3525,7 @@ test(
     await freshPage.goto(f.url);
     const freshId = await activeTabId();
     const freshCDP = await context.browser().newBrowserCDPSession();
-    const { targetId } = (await freshCDP.send('Target.getTargets', { filter: [{ type: 'tab' }] }))
-      .targetInfos.find((target) => target.url === f.url);
-    await freshCDP.send('Extensions.triggerAction', { id, targetId });
-    const freshPanel = await connectPanel(freshCDP, `chrome-extension://${id}/panel.html?tabId=${freshId}`);
+    const freshPanel = await openPanel(freshCDP, id, freshPage, freshId);
     await until(() => freshPanel.inspect('document.querySelector("#message")?.innerText.includes("No images at least 500 px")'),
       'default filter hides the small images after a restart');
     assert.deepEqual(await options(freshPanel), defaultOptions);

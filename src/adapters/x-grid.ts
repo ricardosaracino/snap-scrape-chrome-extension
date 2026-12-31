@@ -8,6 +8,8 @@ export interface GridRequest {
 export interface GridPhotos {
   id: string;
   urls: string[];
+  postedAt?: string;
+  liked?: boolean;
   sizes?: ({ width: number; height: number } | null)[];
 }
 
@@ -18,6 +20,8 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
   interface Tweet {
     id_str?: string;
     rest_id?: string;
+    created_at?: string;
+    favorited?: boolean;
     tweet?: Tweet;
     legacy?: Tweet;
     extended_entities?: { media?: unknown };
@@ -121,6 +125,10 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
         (file) => file?.type === 'photo' && typeof file.media_url_https === 'string',
       );
 
+      if (!files.length) {
+        continue;
+      }
+
       // Keep dimensions paired with their photos after removing videos. The
       // rendered thumbnail can be much smaller than the original.
       const sizes = files.map(({ original_info }) => {
@@ -137,19 +145,39 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
 
       const urls = files.map((file) => file.media_url_https);
 
-      // A cover with dimensions must not stop the search for carousel slides.
+      // The cover and the full carousel can carry different pieces of metadata.
       const cover = covers.get(id);
 
-      if (urls.length > 1) {
-        if (cover?.urls[0] === urls[0]) {
-          sizes[0] ??= cover?.sizes?.[0] ?? null;
-        }
+      const matching = cover?.urls[0] === urls[0] ? cover : undefined;
 
-        return sizes.some(Boolean) ? { id, urls, sizes } : { id, urls };
+      const entry: GridPhotos = { id, urls };
+
+      const liked = post.favorited ?? tweet.favorited ?? matching?.liked;
+
+      const postedAt = post.created_at ?? tweet.created_at ?? matching?.postedAt;
+
+      if (typeof liked === 'boolean') {
+        entry.liked = liked;
       }
 
-      if (sizes[0] && !cover) {
-        covers.set(id, { id, urls, sizes });
+      if (typeof postedAt === 'string' && Number.isFinite(Date.parse(postedAt))) {
+        entry.postedAt = postedAt;
+      }
+
+      if (matching) {
+        sizes[0] ??= matching.sizes?.[0] ?? null;
+      }
+
+      if (sizes.some(Boolean)) {
+        entry.sizes = sizes;
+      }
+
+      if (urls.length > 1) {
+        return entry;
+      }
+
+      if ((!cover || matching) && (entry.sizes || entry.liked !== undefined || entry.postedAt)) {
+        covers.set(id, entry);
       }
     }
 

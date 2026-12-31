@@ -2,27 +2,49 @@
 
 ## Unreleased
 
+## [0.2.3] - Draft
+
 ### Added
 
-- Show the original file size in small white text with a black outline and shadow at the bottom left of each gallery thumbnail. Reuse image metadata or check headers for nearby thumbnails, then use Chrome’s final size after a save. Leave the label blank when the size is unknown.
+- Show the post date and original file size together at the top left of each thumbnail when available. Reuse image metadata or check headers for nearby thumbnails, then use Chrome’s final size after a save. Read post dates from the page or from X post IDs when a timestamp is missing.
+- Mark liked X and Twitter posts with a pink heart at the bottom left of each photo. Give the heart a black outline and the same shadow as the other thumbnail icons. Hover or focus to reveal **Open on X** at the bottom right. The arrow matches the heart’s size, and opening a photo leaves likes unchanged.
 
 ### Improved
 
+- Skip unchanged posts during repeated page scans. Keep existing selections, download results and file measurements while updating changed photos, dates, Like status and post order.
+- Read each X grid tile’s position once per sort. Refresh the positions on the next scan so the gallery follows layout changes.
+- Share file size lookups for the same original and bound the cache to 512 recent URLs per active gallery. Retain measured sizes on their thumbnails and cancel pending checks when the last panel disconnects.
+- Show download status at the top right. Match **Saved** and **Downloading** to the outlined white date and size text. Increase the text size and corner spacing as thumbnails grow. Keep compact overlays for small thumbnails.
+- Enlarge the gallery toolbar buttons and icons while keeping the toolbar height unchanged. Limit thumbnail icons to the size of the Settings icon as you zoom in.
 - Hide the selected and saved counts in the gallery while keeping them available to screen readers. Show the failure count alongside **Retry** only when downloads fail.
 - Tint failed thumbnails red. Show a brief notice when a download fails and group batch failures into one notice after the progress dialog closes.
 - Restore the arrow icons beside **Retry** and **Download** in the gallery and give both buttons the same fuchsia style.
 
 ### Fixed
 
+- Keep **Scroll sync** available while **Open on X** displays a photo. Scroll the gallery or the underlying X feed to move the other without changing photos. Keep the gallery in place when opening and closing the viewer, including when Chrome restores the previous page position.
 - Hide undersized originals in the gallery when **Ignore small images** is on. Use original photo dimensions from X and Twitter posts, including individual carousel slides, and check files with unknown dimensions when downloading. Keep small previews of larger originals visible and remember confirmed sizes across rescans.
 - Restore photos from swipeable X and Twitter posts in feeds, profiles and individual posts. Keep the correct photo order and let **Open on X** reach each slide. When X reuses a feed post on its own page, show its photos without carrying over unrelated posts.
 - Find additional photos for each post in the X and Twitter Photos grid using post data the page has already loaded. Match each cover, fill gaps after partial viewer visits and expand new rows as you scroll without opening posts.
 - Stop old page scans after reloading the extension so navigating back and forth no longer triggers requests from a disconnected extension.
 - Restore the **Saved** badge and tint after a page reload or rescan when an image’s original link matches a completed download in the current Chrome session. Check additional photos as they appear without fetching originals or changing selections.
+- Keep pending size and saved-status checks valid across identical rescans. Clear the previous size and candidate links when the original changes or disappears.
 - Skip inline emoji images and sprite sheets such as X’s Twemoji sprite during generic page scans, even when the image is large enough to pass the size filter.
+
+### Removed
+
+- Remove unused color variables and redundant copies of post links from the X, Patreon and generic page adapters.
+
+### Security
+
+- Update the development dependency lockfile for `minimatch`, `@isaacs/nonrecursive-glob-match` and `brace-expansion` to resolve two moderate npm audit findings.
 
 ### Technical Changes
 
+- Use the same ordering logic for new download batches and images added to a running queue. Skip busy images while retaining contiguous queue positions.
+- Share native panel activation and pointer controls across Chromium tests and screenshot capture. Check sample dates, sizes, extension version and completed downloads before saving the screenshots.
+- Expand tests for repeated 5,000-image scans, changed originals, file size caching, X grid ordering and viewer scroll sync.
+- Refresh the README and Chrome Web Store screenshots, release checklist and reviewer instructions. Apply the existing formatter to the build configuration, scripts and source files.
 - Clarify Git permissions and track each handoff in the [status index](handoffs/README.md).
 - Align README navigation and privacy formatting. Add [agent instructions](AGENTS.md#start-here) for site adapters, selection and download checks.
 

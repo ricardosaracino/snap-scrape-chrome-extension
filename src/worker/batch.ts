@@ -59,6 +59,27 @@ export function pending(key: string, position: number): Entry {
   return { key, position, stem: '', state: 'pending' };
 }
 
+// Freeze each selection in download order, including picks appended to a live queue.
+export function pendingEntries(
+  keys: string[],
+  options: DownloadOptions,
+  start = 0,
+  busy?: ReadonlySet<string>,
+) {
+
+  const entries: Entry[] = [];
+
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[options.bottomUp ? keys.length - 1 - index : index];
+
+    if (!busy?.has(key)) {
+      entries.push(pending(key, start + entries.length));
+    }
+  }
+
+  return entries;
+}
+
 export function freeze(
   target: Target,
   keys: string[],
@@ -66,17 +87,14 @@ export function freeze(
   options: DownloadOptions = {},
 ): Batch {
 
-  // Persist the chosen order once so recovery can resume by position.
-  const ordered = options.bottomUp ? keys.toReversed() : keys;
-
   return {
     id: crypto.randomUUID(),
     target,
     mode,
     options,
     cancelled: false,
-    selections: [{ end: ordered.length }],
-    entries: ordered.map(pending),
+    selections: [{ end: keys.length }],
+    entries: pendingEntries(keys, options),
   };
 }
 

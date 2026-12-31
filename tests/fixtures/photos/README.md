@@ -4,7 +4,7 @@ The [gallery](../gallery.html) and [promotional graphics](../promo.html) use loc
 
 ## How the screenshots use these photos
 
-Run the [screenshot commands](../../../README.md#regenerate-screenshots) from the project root. The [capture script](../../screenshots.mjs) serves the 15 photos locally in the album order below.
+Run the [screenshot commands](../../../README.md#regenerate-screenshots) from the project root. The [capture script](../../screenshots.mjs) serves the 15 photos locally in the album order below. The dates come from the sample albums. File sizes reflect the local JPEGs.
 
 - [Drag preview](../../../assets/screenshots/panel-drag.png) shows the first four photos of each Alpine Light row. The script cancels the drag before releasing the mouse.
 - [Batch Mode](../../../assets/screenshots/panel-batch.png) and [Settings](../../../assets/screenshots/panel-settings.png) show the first two Alpine Light photos and all five Pacific Tides photos selected.

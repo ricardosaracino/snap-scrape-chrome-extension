@@ -4,9 +4,43 @@ import { xHosts } from './x-grid';
 
 export const dialogs = '[role="dialog"],[data-testid="swipe-to-dismiss"]';
 
+export const tweet = 'article,[data-testid="tweet"]';
+
+// Only read the action for this post. A photo dialog may also contain replies.
+export function postLiked(root: Element | null) {
+
+  if (!root) {
+    return;
+  }
+
+  const owner = root.closest(tweet);
+
+  const buttons = root.querySelectorAll('[data-testid="like"],[data-testid="unlike"]');
+
+  for (const button of buttons) {
+    if (button.closest(tweet) === owner && !button.closest('[role="link"]')) {
+      return (
+        button.getAttribute('data-testid') === 'unlike' ||
+        button.getAttribute('aria-pressed') === 'true'
+      );
+    }
+  }
+
+  return;
+}
+
 const photo = /^\/([^/]+)\/status\/(\d+)\/photo\/(\d+)\/?$/;
 
 type SkipPhoto = (link: HTMLAnchorElement) => boolean;
+
+interface OpenPhoto {
+  id: string;
+  position?: number;
+  feed: NavigationHistoryEntry | null;
+  feedTop: number;
+  viewerTop?: number;
+  syncedTop?: number;
+}
 
 export function photoInfo(href: string | null) {
 
@@ -23,7 +57,6 @@ export function photoInfo(href: string | null) {
       author: match[1],
       id: match[2],
       position: Number(match[3]) - 1,
-      permalink: url.origin + '/' + match[1] + '/status/' + match[2],
     };
   }
 
@@ -122,7 +155,8 @@ export function xViewer(
 
   const mounted = new Map<string, WeakRef<HTMLImageElement>>();
 
-  let opened: { id: string; feed: NavigationHistoryEntry | null } | undefined;
+  let opened: OpenPhoto | undefined;
+  let returning: OpenPhoto | undefined;
   let pending: Promise<string | undefined> | undefined;
   let latest = 0;
   let frame = 0;
@@ -157,8 +191,9 @@ export function xViewer(
 
     const height = feedOffset(position, heights) ?? innerHeight;
 
-    // Allow space around a visible photo for X's sticky header.
-    const room = Math.max(0, (innerHeight - height) / 2 - 64);
+    // Follow the grid behind a photo immediately. On the unobstructed feed,
+    // keep a visible post in place while it clears X's sticky header.
+    const room = opened ? 0 : Math.max(0, (innerHeight - height) / 2 - 64);
 
     const top = center - innerHeight / 2;
 
@@ -174,6 +209,68 @@ export function xViewer(
     edgeProgress = undefined;
 
     panelTop = window.scrollY;
+
+    returning = undefined;
+  }
+
+  // Only the photo viewer opened from this gallery can share the underlying feed.
+  function canSyncFeed() {
+
+    return (
+      !pending &&
+      (opened ? photoInfo(location.href)?.id === opened.id : !document.querySelector(dialogs))
+    );
+  }
+
+  function restoreFeed() {
+
+    if (!returning || window.scrollY !== returning.feedTop) {
+      return false;
+    }
+
+    const { feed, syncedTop } = returning;
+
+    returning = undefined;
+
+    // Only undo Chrome's history restoration if the feed actually moved under the photo.
+    if (
+      syncedTop !== undefined &&
+      syncedTop !== window.scrollY &&
+      feed?.key === window.navigation.currentEntry?.key
+    ) {
+      scrollTo(syncedTop);
+    }
+
+    panelTop = window.scrollY;
+
+    return true;
+  }
+
+  function leaveViewer() {
+
+    const photo = opened;
+
+    opened = undefined;
+
+    stopFollowing();
+
+    if (!photo?.feed || photo.feed.key !== window.navigation.currentEntry?.key) {
+      return;
+    }
+
+    returning = photo;
+
+    // Native Back can restore the old offset after popstate. X can also unlock
+    // the document later, so keep a locked viewer's offset until it is restored.
+    if (!restoreFeed() && photo.viewerTop === photo.feedTop) {
+      window.requestAnimationFrame(() => {
+
+        if (returning === photo) {
+          restoreFeed();
+          returning = undefined;
+        }
+      });
+    }
   }
 
   function scrollTo(top: number) {
@@ -182,6 +279,10 @@ export function xViewer(
 
     // Chrome delivers the scroll event later, including after the final animation frame.
     panelTop = window.scrollY;
+
+    if (opened) {
+      opened.syncedTop = panelTop;
+    }
   }
 
   // Retarget the same animation as the gallery moves, including direction changes.
@@ -195,6 +296,8 @@ export function xViewer(
 
     panelTop = window.scrollY;
 
+    returning = undefined;
+
     let previous = performance.now();
     let current = panelTop;
 
@@ -205,12 +308,7 @@ export function xViewer(
       frame = 0;
 
       // Let a direct scroll on X take over immediately.
-      if (
-        signal?.aborted ||
-        document.hidden ||
-        window.scrollY !== panelTop ||
-        document.querySelector(dialogs)
-      ) {
+      if (signal?.aborted || document.hidden || window.scrollY !== panelTop || !canSyncFeed()) {
         return;
       }
 
@@ -338,9 +436,7 @@ export function xViewer(
       return fallback;
     }
 
-    opened = undefined;
-
-    panelTop = window.scrollY;
+    leaveViewer();
 
     return;
   }
@@ -354,14 +450,18 @@ export function xViewer(
     },
     feedPosition(initial = false) {
 
-      // A new panel needs the live position even if the previous panel scrolled here.
-      if (
-        (!initial && window.scrollY === panelTop) ||
-        pending ||
-        opened ||
-        document.querySelector(dialogs)
-      ) {
+      if (!canSyncFeed() || (initial && opened)) {
         return;
+      }
+
+      if (!initial && (window.scrollY === panelTop || restoreFeed())) {
+        return;
+      }
+
+      returning = undefined;
+
+      if (opened) {
+        opened.syncedTop = window.scrollY;
       }
 
       // A direct scroll takes over, even if it returns to the panel's last offset.
@@ -417,7 +517,7 @@ export function xViewer(
     },
     scrollFeed(position, signal, lastPost) {
 
-      if (pending || opened) {
+      if (!canSyncFeed()) {
         return;
       }
 
@@ -472,15 +572,33 @@ export function xViewer(
     current(href) {
 
       // Keep the feed only for a viewer opened from this gallery.
-      const current = opened ? photoInfo(href) : undefined;
-
-      if (current && current.id === opened?.id) {
-        return current;
+      if (!opened) {
+        return;
       }
 
-      if (opened && !pending) {
-        opened = undefined;
-        panelTop = window.scrollY;
+      const current = photoInfo(href);
+
+      const dialog = document.querySelector(dialogs);
+
+      if (current?.id === opened.id) {
+        // The photo URL can appear before X mounts the dialog and locks the page.
+        if (dialog && opened.viewerTop === undefined) {
+          opened.viewerTop = window.scrollY;
+          panelTop = window.scrollY;
+        }
+
+        opened.position = current.position;
+
+        return { ...current, liked: postLiked(dialog) };
+      }
+
+      // Back can restore the feed URL before X removes the photo overlay.
+      if (opened.position !== undefined && href === opened.feed?.url && (pending || dialog)) {
+        return { id: opened.id, position: opened.position };
+      }
+
+      if (!pending) {
+        leaveViewer();
       }
 
       return;
@@ -509,9 +627,9 @@ export function xViewer(
           return 'Close the open dialog on X first.';
         }
 
-        stopFollowing();
-
         if (!current) {
+          stopFollowing();
+
           let link = reveal(item, 'open', signal);
 
           // Give X time to render a recycled post, then verify the live link again.
@@ -534,7 +652,9 @@ export function xViewer(
             return 'This photo is out of view on X. Scroll to the post and try again.';
           }
 
-          opened = { id: item.post, feed: window.navigation.currentEntry };
+          // Keep the feed position after revealing the link across all slides.
+          panelTop = window.scrollY;
+          opened = { id: item.post, feed: window.navigation.currentEntry, feedTop: panelTop };
           clickPhoto(link);
         }
 

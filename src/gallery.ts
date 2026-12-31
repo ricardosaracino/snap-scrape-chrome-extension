@@ -10,6 +10,11 @@ import {
   type Selection,
 } from './model';
 
+function sameList(a?: string[], b?: string[]) {
+
+  return a === b || (!!a && !!b && a.length === b.length && a.every((value, i) => value === b[i]));
+}
+
 export class Gallery {
 
   readonly groups = new Map<string, Group>();
@@ -24,8 +29,10 @@ export class Gallery {
 
     const changed = new Set<Group>();
 
-    // DOM anchors and adapter links stay on the page, outside the gallery.
-    for (const { id, title, author, images } of posts) {
+    const reordered = new Set<Group>();
+
+    // Keep DOM anchors on the page, outside the gallery.
+    for (const { id, title, author, images, postedAt, liked } of posts) {
       if (!id) {
         continue;
       }
@@ -37,9 +44,16 @@ export class Gallery {
           continue;
         }
 
-        const thumbnail = parseImageUrl(media.thumbnail);
+        const key = itemKey(id, media.id);
 
-        if (!thumbnail) {
+        const item = this.items.get(key);
+
+        // An existing thumbnail has already passed URL validation.
+        const sameThumbnail = !!item && item.thumbnail === media.thumbnail;
+
+        const thumbnail = sameThumbnail ? undefined : parseImageUrl(media.thumbnail);
+
+        if (!sameThumbnail && !thumbnail) {
           continue;
         }
 
@@ -47,45 +61,68 @@ export class Gallery {
         if (!group) {
           group = this.groups.get(id);
 
-          if (group) {
+          if (!group) {
+            group = { id, title, author, postedAt, liked, images: [] };
+            this.groups.set(id, group);
+          } else if (
+            group.title !== title ||
+            group.author !== author ||
+            (postedAt !== undefined && group.postedAt !== postedAt) ||
+            (liked !== undefined && group.liked !== liked)
+          ) {
             group.title = title;
             group.author = author;
-          } else {
-            group = { id, title, author, images: [] };
-            this.groups.set(id, group);
+            group.postedAt = postedAt ?? group.postedAt;
+            group.liked = liked ?? group.liked;
+            changed.add(group);
           }
-
-          changed.add(group);
         }
 
-        const key = itemKey(id, media.id);
+        const sameOriginal =
+          !!item &&
+          item.previewOnly === media.previewOnly &&
+          sameList(item.candidates, media.candidates) &&
+          (sameThumbnail || !!media.candidates?.length);
 
-        const item = this.items.get(key);
+        const originalSize = media.originalSize ?? (sameOriginal ? item.originalSize : undefined);
+
+        if (
+          sameOriginal &&
+          sameThumbnail &&
+          item.position === media.position &&
+          item.width === media.width &&
+          item.height === media.height &&
+          item.originalSize?.width === originalSize?.width &&
+          item.originalSize?.height === originalSize?.height
+        ) {
+          continue;
+        }
+
+        changed.add(group);
+
+        if (item?.position !== media.position) {
+          reordered.add(group);
+        }
 
         // The panel receives the thumbnail, but the original may have a different format.
         const isGif =
-          urlFormat(thumbnail) === 'gif' ||
+          urlFormat(thumbnail ?? media.thumbnail) === 'gif' ||
           media.candidates?.some((url) => url !== media.thumbnail && urlFormat(url) === 'gif');
 
         if (item) {
-          // The same gallery slot can acquire a different original during a rescan.
-          const changedOriginal =
-            item.previewOnly !== media.previewOnly ||
-            item.candidates?.length !== media.candidates?.length ||
-            item.candidates?.some((url, index) => url !== media.candidates?.[index]);
-
-          if (
-            changedOriginal ||
-            (item.thumbnail !== media.thumbnail && !media.candidates?.length)
-          ) {
-            item.originalSize = undefined;
-          }
-
-          if (changedOriginal || item.thumbnail !== media.thumbnail) {
+          // Pending size and saved-state lookups use the candidate list as a revision.
+          if (!sameOriginal) {
+            item.candidates = media.candidates;
+            item.previewOnly = media.previewOnly;
             item.fileSize = undefined;
           }
 
-          Object.assign(item, media, { isGif });
+          item.thumbnail = media.thumbnail;
+          item.position = media.position;
+          item.width = media.width;
+          item.height = media.height;
+          item.originalSize = originalSize;
+          item.isGif = isGif;
         } else {
           const next = { ...media, key, post: id, selected: this.autoSelect, isGif };
 
@@ -95,8 +132,20 @@ export class Gallery {
       }
     }
 
-    for (const group of changed) {
+    for (const group of reordered) {
       group.images.sort((a, b) => a.position - b.position);
+    }
+
+    this.updateOrder(mountedOrder);
+
+    return [...changed];
+  }
+
+  // Keep the same array when the panel can reuse its current row layout.
+  private updateOrder(mountedOrder: string[]) {
+
+    if (sameList(this.order, mountedOrder)) {
+      return;
     }
 
     // Fill the mounted slots in DOM order. Offscreen posts retain their places.
@@ -105,9 +154,23 @@ export class Gallery {
     const visible = [...mounted].filter((id) => this.groups.has(id));
 
     if (!this.order.length || visible.length === this.groups.size) {
-      this.order = visible;
+      if (!sameList(this.order, visible)) {
+        this.order = visible;
+      }
 
-      return [...changed];
+      return;
+    }
+
+    // Most mutations leave the visible subset in place. Avoid rebuilding a
+    // long virtual feed when none of its mounted posts moved.
+    if (
+      this.order.length === this.groups.size &&
+      sameList(
+        this.order.filter((id) => mounted.has(id)),
+        visible,
+      )
+    ) {
+      return;
     }
 
     const existing = new Set(this.order);
@@ -138,8 +201,6 @@ export class Gallery {
     }
 
     this.order = order.concat(visible.slice(index));
-
-    return [...changed];
   }
 
   // A history match isn't a new download completion. Preserve any selections made

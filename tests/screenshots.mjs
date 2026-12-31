@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
-import { center, connectPanel, extension, launchBrowser, mouse, tileCenter, until } from './panel.mjs';
+import { clickAt, extension, launchBrowser, mouse, openPanel, tileCenter, until } from './panel.mjs';
 
 const store = process.argv.includes('--store');
 const out = store ? 'assets/store' : 'assets/screenshots';
@@ -65,10 +65,7 @@ async function capture(context) {
   await page.evaluate(() => document.fonts.ready);
   const total = await page.locator('img').count();
   const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true }))[0].id);
-  const targets = await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] });
-  const { targetId } = targets.targetInfos.find(t => t.url === page.url());
-  await cdp.send('Extensions.triggerAction', { id, targetId });
-  const panel = await connectPanel(cdp, 'chrome-extension://' + id + '/panel.html?tabId=' + tabId);
+  const panel = await openPanel(cdp, id, page, tabId);
   if (!native) {
     await panel.size(panelWidth, height);
   }
@@ -83,6 +80,8 @@ async function capture(context) {
   await panel.count(0, total);
   await until(() => panel.inspect(`getComputedStyle(document.querySelector('#loading')).display === 'none' &&
     document.querySelectorAll('.tile').length === ${total} &&
+    document.querySelectorAll('.tile .post-date').length === ${total} &&
+    document.querySelectorAll('.tile .file-size').length === ${total} &&
     document.querySelector('.tiles')?.children.length === 5 &&
     document.querySelectorAll('.post').length === 2 &&
     [...document.images].every(img => img.complete && img.naturalWidth > 0)`), 'five-column album previews');
@@ -123,8 +122,8 @@ async function capture(context) {
   await panel.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const start = await tileCenter(panel, 0);
   const end = await tileCenter(panel, 8);
-  start.x -= 38;
-  start.y -= 35;
+  // Keep the drag border clear of the dates and sizes in both rows.
+  start.y -= 20;
   end.x += 36;
   end.y += 32;
   await mouse(panel, 'mousePressed', start);
@@ -137,18 +136,12 @@ async function capture(context) {
   await panel.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   await panel.count(0, total);
 
-  async function click(selector, index = 0) {
-    const point = await center(panel, selector, index);
-    await mouse(panel, 'mousePressed', point);
-    await mouse(panel, 'mouseReleased', point);
-  }
-
-  await click('#options');
-  await click('#advanced-mode');
-  await click('#close-options');
-  await click('.post input', 1);
-  await click('.tile', 0);
-  await click('.tile', 1);
+  await clickAt(panel, '#options');
+  await clickAt(panel, '#advanced-mode');
+  await clickAt(panel, '#close-options');
+  await clickAt(panel, '.post input', 1);
+  await clickAt(panel, '.tile', 0);
+  await clickAt(panel, '.tile', 1);
   await panel.count(7, total);
   assert.ok(await panel.inspect(`document.querySelector('.post input:checked') &&
     !!document.querySelector('.post input:indeterminate')`));
@@ -163,7 +156,7 @@ async function capture(context) {
     await page.click('#alpine .caption');
     await page.click('#alpine img:nth-child(2)');
   }
-  await click('#options');
+  await clickAt(panel, '#options');
   if (store) {
     await panel.click('#sequential');
     await panel.click('#handle-folder');
@@ -175,6 +168,8 @@ async function capture(context) {
       document.querySelector('#advanced-mode:checked') &&
       !document.querySelector('#options-menu input:checked:not(#advanced-mode, #ignore-gifs)')`));
   }
+  assert.equal(await panel.inspect('document.querySelector("#version").textContent'),
+    'v' + await worker.evaluate(() => chrome.runtime.getManifest().version));
   await snapshot(store ? '03-settings' : 'panel-settings');
 
   await panel.click('#close-options');
@@ -182,7 +177,7 @@ async function capture(context) {
     await page.click('#albums');
     await page.click('#coast .caption');
   }
-  await click('#download');
+  await clickAt(panel, '#download');
   await until(() => panel.inspect(`document.querySelectorAll('.saved').length === 7 &&
     !document.querySelector('dialog[open]')`), 'seven completed downloads', 20000);
   await panel.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });

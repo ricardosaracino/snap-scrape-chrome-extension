@@ -5,6 +5,7 @@ import {
   direct,
   imageSize,
   pathKey,
+  postDate,
   regions,
   responsiveSources,
   text,
@@ -83,13 +84,17 @@ function groupFor(container: Element | null) {
 
   const title = text(heading) || text(caption) || document.title || 'Images';
 
-  const link = group?.querySelector<HTMLAnchorElement>('a[rel="bookmark"],h1 a,h2 a,h3 a');
+  let id = group?.id || 'page';
 
-  const permalink = absolute(link?.getAttribute('href'));
+  if (group && !group.id) {
+    const link = group.querySelector('a[rel="bookmark"],h1 a,h2 a,h3 a');
 
-  const id = group ? group.id || (permalink && pathKey(permalink)) || title : 'page';
+    const permalink = absolute(link?.getAttribute('href'));
 
-  return { group, title, permalink, id };
+    id = permalink ? pathKey(permalink) : title;
+  }
+
+  return { group, title, id, postedAt: postDate(group) };
 }
 
 export const generic: Site = {
@@ -130,7 +135,7 @@ export const generic: Site = {
             metadata.set(container, info);
           }
 
-          const { group, title, permalink, id: groupId } = info;
+          const { group, title, id: groupId } = info;
 
           const photo = handle
             ? undefined
@@ -163,7 +168,7 @@ export const generic: Site = {
             anchor: group ?? image,
             id,
             title,
-            permalink,
+            postedAt: info.postedAt,
             author,
             images: [],
           };

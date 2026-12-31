@@ -6,6 +6,7 @@ import {
   fullLink,
   imageSize,
   pathKey,
+  postDate,
   preview,
   regions,
   text,
@@ -14,9 +15,7 @@ import {
 } from './common';
 import { xHosts, type GridPhotos, type GridRequest } from './x-grid';
 import { canResizeXPhoto, xPhotoUrl } from './x-media';
-import { dialogs, photoInfo, xViewer } from './x-viewer';
-
-const tweet = 'article[data-testid="tweet"],article,[data-testid="tweet"]';
+import { dialogs, photoInfo, postLiked, tweet, xViewer } from './x-viewer';
 
 const grid = '[data-testid="mediaGridItem"],[data-testid="cellInnerDiv"]';
 
@@ -50,6 +49,56 @@ function skipPhoto(link: HTMLAnchorElement, allowDialog = false) {
 // X keeps the media grid in the same document when the user opens a photo.
 const viewed = new Map<string, Media[]>();
 
+// X's photo grid often omits the timestamp. Snowflake post IDs carry the
+// creation time in milliseconds above the lower 22 bits.
+function snowflakeDate(id: string) {
+
+  if (/^\d{15,19}$/.test(id)) {
+    return new Date(Number(BigInt(id) >> 22n) + 1288834974657).toISOString();
+  }
+
+  return;
+}
+
+// A quoted post and the enclosing post can have different authors and actions.
+// Prefer the timestamp's permalink, then an unambiguous photo link.
+function ownsPost(card: Element, id: string) {
+
+  const origin = new URL(document.baseURI).origin;
+
+  const links = card.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]');
+
+  let matched = false;
+
+  for (const link of links) {
+    if (
+      link.origin !== origin ||
+      link.closest(tweet) !== card ||
+      link.parentElement?.closest('[role="link"]')
+    ) {
+      continue;
+    }
+
+    const status = link.pathname.match(/^\/[^/]+\/status\/(\d+)\/?$/)?.[1];
+
+    if (status && link.querySelector('time')) {
+      return status === id;
+    }
+
+    const photo = photoInfo(link.href);
+
+    if (photo) {
+      if (photo.id !== id) {
+        return false;
+      }
+
+      matched = true;
+    }
+  }
+
+  return matched;
+}
+
 export function xAuthor(element: Element, linked?: string) {
 
   // Look only in the post's author block. Mentions in the text can name other users.
@@ -71,13 +120,31 @@ export function xAuthor(element: Element, linked?: string) {
   return linked && /^\w{1,15}$/.test(linked) && linked !== 'i' ? linked : 'Images';
 }
 
-function visualOrder(a: Element, b: Element) {
+function visualOrder() {
 
-  const left = a.getBoundingClientRect();
+  // Read each tile once per sort. A later scan may have a different layout.
+  const bounds = new Map<Element, DOMRect>();
 
-  const right = b.getBoundingClientRect();
+  function rect(element: Element) {
 
-  return Math.abs(left.top - right.top) < 4 ? left.left - right.left : left.top - right.top;
+    let box = bounds.get(element);
+
+    if (!box) {
+      box = element.getBoundingClientRect();
+      bounds.set(element, box);
+    }
+
+    return box;
+  }
+
+  return (a: Element, b: Element) => {
+
+    const left = rect(a);
+
+    const right = rect(b);
+
+    return Math.abs(left.top - right.top) < 4 ? left.left - right.left : left.top - right.top;
+  };
 }
 
 function title(card: Element, author: string) {
@@ -192,7 +259,6 @@ function viewerPhotos(root: ParentNode, focus: NonNullable<ReturnType<typeof pho
     return {
       id: focus.id,
       author,
-      permalink: focus.permalink,
       title: '@' + author,
       anchor: viewer,
       images,
@@ -237,7 +303,7 @@ export const twitter: Site = {
 
     // Slide changes have different URLs but share one gallery and selection per post.
     if (focus) {
-      source.feed = focus.permalink + '/photo/1';
+      source.feed = `${url.origin}/${focus.author}/status/${focus.id}/photo/1`;
     }
 
     const inspected = new WeakMap<Element, Found>();
@@ -328,9 +394,15 @@ export const twitter: Site = {
           }
         }
 
-        if (changed) {
+        const postedAt = post.postedAt ?? result.postedAt;
+
+        const liked = post.liked ?? result.liked;
+
+        if (changed || postedAt !== post.postedAt || liked !== post.liked) {
           expanded.push({
             ...post,
+            postedAt,
+            liked,
             images: [...images.values()].sort((a, b) => a.position - b.position),
           });
         }
@@ -373,9 +445,10 @@ export const twitter: Site = {
         )
           ? 'Sign in on X, then open the profile or timeline.'
           : undefined,
-      compare: mediaGrid ? visualOrder : undefined,
+      createComparator: mediaGrid ? visualOrder : undefined,
       expand: focus ? undefined : expand,
-      region: (element) => element.closest(tweet + ',' + grid) ?? element,
+      region: (element) =>
+        (focus && element.closest(dialogs)) || element.closest(tweet + ',' + grid) || element,
       discover(root) {
 
         const posts = new Map<string, Found>();
@@ -385,7 +458,7 @@ export const twitter: Site = {
         const anchors = regions(scope, 'a[href*="/photo/"]') as HTMLAnchorElement[];
 
         if (mediaGrid) {
-          anchors.sort(visualOrder);
+          anchors.sort(visualOrder());
         }
 
         for (const anchor of anchors) {
@@ -411,7 +484,7 @@ export const twitter: Site = {
             '[data-testid="tweetPhoto"] img,img[src*="/media/"],img[data-src*="/media/"]',
           );
 
-          const { id, permalink, position } = info;
+          const { id, position } = info;
 
           const author = xAuthor(anchor, info.author);
 
@@ -420,7 +493,6 @@ export const twitter: Site = {
             ({
               id,
               author,
-              permalink,
               title: title(card, author),
               images: [],
               anchor: mediaGrid ? anchor : card,
@@ -452,6 +524,18 @@ export const twitter: Site = {
         }
 
         for (const post of posts.values()) {
+          const card = post.anchor.closest(tweet);
+
+          if (card && ownsPost(card, post.id)) {
+            post.postedAt = postDate(card);
+            post.liked = postLiked(card);
+          }
+
+          if (focus) {
+            post.liked = postLiked(document.querySelector(dialogs)) ?? post.liked;
+          }
+
+          post.postedAt ??= snowflakeDate(post.id);
           viewed.get(post.id)?.forEach((image) => addImage(post.images, image));
           post.images.sort((a, b) => a.position - b.position);
 

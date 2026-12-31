@@ -14,7 +14,7 @@ The release command checks lint and formatting, runs unit tests, validates the l
 
 | Dashboard field             | Value                                                                                                                             |
 |-----------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
-| Package                     | `release/snap-scrape-chrome-extension-0.2.2.zip`                                                                                  |
+| Package                     | `release/snap-scrape-chrome-extension-0.2.3.zip`                                                                                  |
 | Name                        | Snap Scrape                                                                                                                       |
 | Language                    | English                                                                                                                           |
 | Suggested category          | [Productivity → Tools](https://chromewebstore.google.com/category/extensions/productivity/tools)                                  |
@@ -24,7 +24,7 @@ The release command checks lint and formatting, runs unit tests, validates the l
 | Optional promotional images | [Small](assets/store/small-440x280.png) and [marquee](assets/store/marquee-1400x560.png)                                          |
 | Privacy policy              | Publish `release/privacy.html` on an HTTPS site you control and enter its public URL. The file includes its own styles and icons. |
 
-The store reads the short description from [manifest.json](src/manifest.json). Upload the [listing images](https://developer.chrome.com/docs/webstore/images) separately. The screenshots and promotional images use [photos from Unsplash](tests/fixtures/photos/README.md).
+The store reads the short description from [manifest.json](src/manifest.json). Keep the [version notes](CHANGES_STORE.md) separate from the listing description. Upload the [listing images](https://developer.chrome.com/docs/webstore/images) separately. The screenshots and promotional images use [photos from Unsplash](tests/fixtures/photos/README.md).
 
 ## Listing screenshots
 
@@ -36,27 +36,27 @@ The numbered PNGs in `assets/store/` are 24-bit RGB originals without transparen
 |-------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | [![Eight Alpine Light photos are inside the drag box with Batch Mode off.](assets/store/01-select.png)](assets/store/01-select.png) | [![Batch Mode shows two Alpine Light photos and all five Pacific Tides photos selected. Download is ready at the lower right.](assets/store/02-review.png)](assets/store/02-review.png) |
 | **3. Choose download settings**                                                                                                     | **4. Check saved files**                                                                                                                                                                |
-| [![Sequential download and Folder per handle are enabled.](assets/store/03-settings.png)](assets/store/03-settings.png)             | [![Seven thumbnails have a fuchsia tint and a white checkmark beside Saved.](assets/store/04-saved.png)](assets/store/04-saved.png)                                                     |
+| [![Sequential download and Folder per handle are enabled.](assets/store/03-settings.png)](assets/store/03-settings.png)             | [![Seven thumbnails show a fuchsia tint and a white checkmark at the top right.](assets/store/04-saved.png)](assets/store/04-saved.png)                                                 |
 
 ## Detailed description
 
-Open Snap Scrape from the Chrome toolbar to see images from the current tab in a side panel. Click a thumbnail to save it right away. Drag across several images to preview the count, then release to download them together. Press Escape to cancel a drag.
+Open Snap Scrape from the Chrome toolbar to see images from the current tab in a side panel. Click a thumbnail to save it right away. Drag across several images to highlight them, then release to download them together. Press Escape to cancel a drag.
 
 Snap Scrape checks for matching download links across tabs. If an image is already downloading or you saved it recently in this Chrome session, choose Download again or skip the duplicates and keep the new images. Your choice applies to one selection.
 
-Prefer to review first? Open Settings and turn on Batch Mode. Pick individual photos or use Select All and Deselect All. On X and Twitter, photos fill one continuous grid. On pages with post headings, click a heading to select the whole post. Check the selected count, then click Download. Images discovered later wait for the next batch.
+Prefer to review first? Open Settings and turn on Batch Mode. Pick individual photos or use Select All and Deselect All. On X and Twitter, photos fill one continuous grid. On pages with post headings, click a heading to select the whole post. Review the highlighted images, then click Download. Images discovered later wait for the next batch.
 
 On supported X and Twitter feeds, click the paired arrows to turn Scroll sync on or off. When enabled, scroll the feed or the gallery and the other follows. Pause over a thumbnail or focus it with Tab to bring its post into view. Keep scrolling down at the end of the gallery to load more photos.
 
-Open on X works with or without Scroll sync. Click the arrow at the bottom right of a thumbnail to view the photo without downloading it. Click another thumbnail’s arrow to switch photos, or click × on the active thumbnail to return to the feed.
+Check the post date and file size on each thumbnail when available. A heart at the bottom left marks posts you have liked on X. Hover over a thumbnail or focus it with Tab to reveal Open on X at the bottom right. This works with or without Scroll sync. Click the arrow to view the photo without downloading it. Click another thumbnail’s arrow to switch photos, or click × on the active thumbnail to return to the feed.
 
-On other pages, scroll the source page to find more images. Refresh rescans the page while keeping your place. Each tab has its own gallery and selection. New panels use your last choices for zoom and Scroll sync until you restart Chrome. Existing tabs keep their own views.
+On other pages, scroll the source page to find more images. Choose Rescan Page in Settings to check again while keeping your place. Each tab has its own gallery and selection. With Sync settings on, new tabs use your latest zoom, filters and download preferences until you restart Chrome. Existing tabs keep their own views.
 
 Resize thumbnails with the minus and plus buttons, or hold Ctrl and scroll over the gallery. Scroll up to zoom in or down to zoom out. Press Ctrl + 0 in the panel to reset to 100%. If a thumbnail is wider than the panel, hold Shift and scroll to move left or right.
 
-The gallery fills the panel. Use the three dots at the top right to open Settings and the arrow beside them to close the panel. Selection and download counts stay at the bottom left.
+The gallery fills the panel. Use the three horizontal lines at the top right to open Settings and the button beside them to close the panel. Screen readers announce the selected and saved counts.
 
-Snap Scrape skips images under 500 pixels wide or tall by default. Open Settings to include smaller images, start from the bottom, or create a folder for each author. In Batch Mode you can also select new images automatically and download one file at a time. A white checkmark and “Saved” confirm each download. Skipping another copy keeps that badge. Orange triangles mark size or availability issues. Red crosses mark failures. Retry downloads only the failed images.
+Snap Scrape skips GIFs and images under 500 pixels wide or tall by default. Open Settings to include them, start from the bottom, or create a folder for each author. In Batch Mode you can also select new images automatically and download one file at a time. A white checkmark and a light tint confirm each download. Skipping another copy keeps that badge. Orange triangles mark size or availability issues. A red tint and a brief message flag failures. Retry shows how many files failed and downloads only those images.
 
 Snap Scrape reads the page address, headings, author names and image links to build the gallery and name files. Previews and size checks contact image hosts directly, even before you save a file. Snap Scrape has no server, ads or analytics.
 
@@ -85,14 +85,14 @@ Help users preview, select and download images available on a page they open in 
 
 Review the [dashboard fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) against [PRIVACY.md](PRIVACY.md). [Google requires disclosures for local processing too](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq). The following describes the data flows for the current build.
 
-| Data type                           | Scope to disclose                                                                                                                                                                      |
-|-------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Website content                     | Page headings, image metadata, post identifiers, images and previews.                                                                                                                  |
-| Web history                         | The source tab’s current page URL and associated media URLs. The extension does not request Chrome’s browsing history.                                                                 |
-| Personally identifiable information | Author names and handles used for grouping and filenames.                                                                                                                              |
-| User activity                       | Gallery selections, scroll positions and download results. On X, the panel tracks the active photo and feed. Hover and focus guide scrolling when Scroll sync is on.                   |
-| Authentication information          | Some site-provided image URLs contain signed access tokens. The extension uses those links to request the corresponding files. It does not read passwords or the browser cookie store. |
-| Location                            | Image requests expose the user’s IP address to the image host. The extension does not query geolocation or infer a location.                                                           |
+| Data type                           | Scope to disclose                                                                                                                                                                          |
+|-------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Website content                     | Page headings, image metadata, post dates and identifiers, images and previews.                                                                                                            |
+| Web history                         | The source tab’s current page URL and associated media URLs. The extension does not request Chrome’s browsing history.                                                                     |
+| Personally identifiable information | Author names and handles used for grouping and filenames.                                                                                                                                  |
+| User activity                       | Gallery selections, scroll positions and download results. On X, the panel reads Like status and tracks the active photo and feed. Hover and focus guide scrolling when Scroll sync is on. |
+| Authentication information          | Some site-provided image URLs contain signed access tokens. The extension uses those links to request the corresponding files. It does not read passwords or the browser cookie store.     |
+| Location                            | Image requests expose the user’s IP address to the image host. The extension does not query geolocation or infer a location.                                                               |
 
 Review the current checkbox definitions and certify the declarations as the publisher. Snap Scrape uses data only for its stated purpose, never for sale, ad targeting or credit decisions. The [Limited Use statement](PRIVACY.md#limited-use) is included in both copies of the policy.
 
@@ -100,16 +100,21 @@ Review the current checkbox definitions and certify the declarations as the publ
 
 No Snap Scrape account, payment or credentials are needed. Use a normal web page with several HTTPS images you have permission to save. Choose images at least 500 pixels wide and tall, or turn off **Ignore small images** in Settings.
 
-1. Open **Snap Scrape** from the toolbar. Leave **Batch Mode** off. Click one thumbnail and wait for the **✓ Saved** badge.
+1. Open **Snap Scrape** from the toolbar. Leave **Batch Mode** off. Click one thumbnail and wait for the **✓ Saved** badge. Small thumbnails show just the checkmark.
 2. Widen the panel. Hold **Ctrl** and scroll over the grid, down to zoom out and up to zoom in. Once a thumbnail fills the width, narrow the panel and use **Shift + scroll** to move left or right. Press **Ctrl + 0** in the panel to reset to 100%. Choose **Settings → Rescan Page** and check that the menu closes and the gallery keeps your place.
 3. Open **Settings** with the three horizontal lines at the top right, turn on **Batch Mode** and close Settings. Select two more images. Pink outlines mark both images, and the files wait for you to click **Download**.
 4. Open **Settings** again. Enable **Sequential download** and **Folder per handle**, then close Settings. Click **Download** at the lower right. Check the **✓ Saved** badges and the author folder in Chrome’s downloads. Each filename includes a 15-digit local timestamp (`yyMMddHHmmssfff`).
 5. Check that the pink outlines disappear. Select those two images again and click **Download**. In **Download again?**, choose **Skip duplicates**. The images should deselect and keep their saved badges, with no new files in Chrome’s downloads. If the site rotates signed URLs, use a page with stable image links for this check.
-6. Close and reopen the panel in the same tab. The saved badges should still be there with zero images selected. Open **Settings** and click **Private by Design** to open the offline privacy policy.
+6. Close and reopen the panel in the same tab. The saved badges should still be there with no selected outlines. Choose **Settings → Rescan Page** and verify that images with the same download links keep their checkmarks and tint. Click **Private by Design** in Settings to read the offline privacy policy.
 7. Check that **Sync settings** is on by default and change the zoom. Open Snap Scrape in another tab and check that Batch Mode, download settings and zoom carry over. Click the highlighted circular arrows to turn sync off and verify that a new panel starts with the original defaults while the first two tabs keep their choices.
 8. Restart Chrome and open Snap Scrape again. **Sync settings**, **Ignore small images**, **Ignore GIFs** and **Scroll sync** should be on. Batch Mode and the other settings should be off.
 
-To check the optional X controls, open a timeline or Media grid in a new tab. Scroll the feed and check that the gallery follows the photos in view. Scroll the panel to move the feed, then pause over a thumbnail to reveal its post. Click the paired arrows to turn off **Scroll sync** and verify that the panel and feed scroll independently. Click **Open on X** (↗) on two different posts in turn. The second photo should replace the first. Click **×** on the active thumbnail to return to the feed. The gallery should keep its selection and scroll position, with no new download.
+To check the optional X controls, open a timeline or Media grid in a new tab.
+
+1. With **Scroll sync** on, scroll the feed and check that the gallery follows. Scroll the panel to move the feed, then pause over a thumbnail to reveal its post.
+2. Hover over a liked photo. The arrow should appear at the bottom right while the heart stays at the bottom left. Click **Open on X** (↗), then **×** without scrolling. Check that the gallery stays in place.
+3. Open a photo again. Scroll the panel and close the photo. The feed behind the viewer should have followed the gallery. Check that the selection and Like status are unchanged and that no download started.
+4. Click the paired arrows to turn off **Scroll sync**. Verify that the panel and feed scroll independently. Open photos from two different posts in turn. The second photo should replace the first.
 
 ## Before submitting
 

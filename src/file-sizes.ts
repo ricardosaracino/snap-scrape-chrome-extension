@@ -1,6 +1,10 @@
 import { type Adapter } from './adapters/common';
 import { parseImageUrl, type Item } from './model';
 
+// Completed sizes live on their items. Keep only a bounded window of shared
+// URLs and unsuccessful lookups as a long feed scrolls past.
+const recentLimit = 512;
+
 async function readSize(url: string, signal: AbortSignal) {
 
   // Reuse a completed image request when the origin exposes resource timing.
@@ -40,6 +44,8 @@ export class FileSizes {
 
   private readonly requests = new Map<string, Promise<number | undefined>>();
 
+  private readonly recent = new Map<string, number | undefined>();
+
   private pending: Item[] = [];
 
   private active = 0;
@@ -54,10 +60,18 @@ export class FileSizes {
 
     this.controller.abort();
 
+    this.requests.clear();
+
+    this.recent.clear();
+
     this.pending = [];
   }
 
   update(keys: string[], items: ReadonlyMap<string, Item>) {
+
+    if (this.controller.signal.aborted) {
+      return;
+    }
 
     // Drop queued work for rows that scrolled out of the virtual gallery.
     this.pending = [];
@@ -89,6 +103,37 @@ export class FileSizes {
     }
   }
 
+  private sizeFor(url: string, signal: AbortSignal) {
+
+    if (this.recent.has(url)) {
+      return this.recent.get(url);
+    }
+
+    let request = this.requests.get(url);
+
+    if (!request) {
+      request = readSize(url, signal)
+        .catch(() => undefined)
+        .then((bytes) => {
+
+          this.requests.delete(url);
+
+          if (!signal.aborted) {
+            if (this.recent.size >= recentLimit) {
+              this.recent.delete(this.recent.keys().next().value!);
+            }
+
+            this.recent.set(url, bytes);
+          }
+
+          return bytes;
+        });
+      this.requests.set(url, request);
+    }
+
+    return request;
+  }
+
   private async measure(item: Item) {
 
     const { candidates } = item;
@@ -107,14 +152,7 @@ export class FileSizes {
       return;
     }
 
-    let request = this.requests.get(url);
-
-    if (!request) {
-      request = readSize(url, signal).catch(() => undefined);
-      this.requests.set(url, request);
-    }
-
-    const bytes = await request;
+    const bytes = await this.sizeFor(url, signal);
 
     if (bytes && !signal.aborted && item.candidates === candidates && !item.fileSize) {
       item.fileSize = bytes;

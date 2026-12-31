@@ -51,6 +51,10 @@ interface Preview {
   initialCount: number;
 }
 
+const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'short' });
+
 function formatFileSize(bytes: number) {
 
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
@@ -65,6 +69,20 @@ function formatFileSize(bytes: number) {
   return Number(bytes.toFixed(bytes < 10 ? 1 : 0)) + ' ' + units[unit];
 }
 
+function statusIcon(name: string) {
+
+  const icon = document.createElementNS(svg, 'svg');
+
+  const use = document.createElementNS(svg, 'use');
+
+  use.setAttribute('href', '#' + name);
+
+  icon.setAttribute('aria-hidden', 'true');
+  icon.append(use);
+
+  return icon;
+}
+
 function status(tile: HTMLButtonElement, { result, reason, fileSize }: Item, locked: boolean) {
 
   const existing = tile.querySelector('.result');
@@ -73,13 +91,26 @@ function status(tile: HTMLButtonElement, { result, reason, fileSize }: Item, loc
 
   const size = fileSize ? formatFileSize(fileSize) : '';
 
+  const date = tile.querySelector('.post-date')?.textContent;
+
   if (size) {
     let label = tile.querySelector('.file-size');
 
     if (!label) {
+      const metadata = tile.querySelector('.metadata')!;
+
       label = document.createElement('span');
       label.className = 'file-size';
-      tile.append(label);
+
+      if (date) {
+        const separator = document.createElement('span');
+
+        separator.className = 'separator';
+        separator.textContent = ' \u00b7 ';
+        metadata.append(separator);
+      }
+
+      metadata.append(label);
     }
 
     if (label.textContent !== size) {
@@ -94,8 +125,8 @@ function status(tile: HTMLButtonElement, { result, reason, fileSize }: Item, loc
     ? result === 'downloading'
       ? labels.downloading
       : 'Waiting to download'
-    : size
-      ? [description, size].filter(Boolean).join(', ')
+    : date || size
+      ? [description, date, size].filter(Boolean).join(', ')
       : null;
 
   if (tile.title === description && (!result || existing?.classList.contains(result))) {
@@ -109,25 +140,15 @@ function status(tile: HTMLButtonElement, { result, reason, fileSize }: Item, loc
   if (result) {
     const badge = document.createElement('span');
 
-    const icon = document.createElementNS(svg, 'svg');
-
-    const use = document.createElementNS(svg, 'use');
-
-    use.setAttribute('href', '#' + result);
-    icon.setAttribute('aria-hidden', 'true');
-    icon.append(use);
-
     badge.classList.add('result', result);
     badge.setAttribute('role', 'img');
     badge.ariaLabel = description;
-    badge.append(icon);
+    badge.append(statusIcon(result));
 
-    if (result === 'saved') {
-      badge.append(labels.saved);
-    } else if (result === 'downloading') {
+    if (result === 'saved' || result === 'downloading') {
       const text = document.createElement('span');
 
-      text.textContent = labels.downloading;
+      text.textContent = labels[result];
       badge.append(text);
     }
 
@@ -364,7 +385,7 @@ export class Grid {
     this.syncedPosition = undefined;
     this.nextFeedScroll = 0;
 
-    this.scrollSync.hidden = !this.canScrollFeed || !!this.activePhoto || this.scanning;
+    this.scrollSync.hidden = !this.canScrollFeed || this.scanning;
 
     this.send({ type: 'scrollSync', enabled: this.syncActive, align });
   }
@@ -449,7 +470,7 @@ export class Grid {
 
   private followPhoto(trigger: 'hover' | 'focus') {
 
-    if (!this.canFollow) {
+    if (this.activePhoto || !this.canFollow) {
       return;
     }
 
@@ -1561,8 +1582,10 @@ export class Grid {
 
     tile.dataset.key = item.key;
 
+    const group = this.data.groups.get(item.post)!;
+
     tile.ariaLabel = this.grouped
-      ? this.data.groups.get(item.post)!.title + ', image ' + (item.position + 1)
+      ? group.title + ', image ' + (item.position + 1)
       : 'Image ' + (index + 1);
 
     tile.addEventListener('click', (event) => this.selectTile(item, event.shiftKey));
@@ -1602,9 +1625,36 @@ export class Grid {
 
     image.src = item.thumbnail;
 
-    tile.append(image);
+    const metadata = document.createElement('span');
 
-    if (item.fileSize || item.result || this.pending.has(item.key)) {
+    metadata.className = 'metadata';
+
+    tile.append(image, metadata);
+
+    if (group.liked) {
+      const heart = statusIcon('liked');
+
+      heart.classList.add('liked');
+      tile.ariaLabel += ', liked on X';
+      tile.append(heart);
+    }
+
+    if (group.postedAt) {
+      const date = new Date(
+        group.postedAt.length === 10 ? group.postedAt + 'T00:00:00' : group.postedAt,
+      );
+
+      if (Number.isFinite(date.getTime())) {
+        const time = document.createElement('time');
+
+        time.className = 'post-date';
+        time.dateTime = date.toISOString();
+        time.textContent = (this.size < 192 ? shortDate : fullDate).format(date);
+        metadata.append(time);
+      }
+    }
+
+    if (group.postedAt || item.fileSize || item.result || this.pending.has(item.key)) {
       status(tile, item, this.locked(item));
     }
 

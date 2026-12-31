@@ -99,7 +99,7 @@ function install() {
 
   function syncGallery(initial = false) {
 
-    if (!panels.size || document.hidden || activePhoto || location.href !== source.url) {
+    if (!panels.size || document.hidden || (!activePhoto && location.href !== source.url)) {
       return;
     }
 
@@ -216,7 +216,7 @@ function install() {
     }
   }
 
-  function merge(posts: Found[], reset = false) {
+  function merge(posts: Found[], reset = false, noticeChanged = false) {
 
     for (const post of posts) {
       if (!anchors.get(post.id)?.deref()?.isConnected) {
@@ -237,13 +237,15 @@ function install() {
       }
     }
 
+    const compare = adapter.createComparator?.();
+
     mounted.sort((a, b) => {
 
       if (a.element === b.element) {
         return 0;
       }
 
-      const visual = adapter.compare?.(a.element, b.element);
+      const visual = compare?.(a.element, b.element);
 
       if (visual) {
         return visual;
@@ -254,6 +256,8 @@ function install() {
         : 1;
     });
 
+    const previousOrder = gallery.order;
+
     const changed = gallery.merge(
       posts,
       mounted.map(({ id }) => id),
@@ -261,9 +265,11 @@ function install() {
 
     const groups = reset ? [...gallery.groups.values()] : changed;
 
-    sendGroups(groups, reset);
+    if (reset || noticeChanged || groups.length || previousOrder !== gallery.order) {
+      sendGroups(groups, reset);
+    }
 
-    if (panels.size) {
+    if (panels.size && groups.length) {
       void restoreSaved(groups, revision.signal).catch(onScanError);
     }
 
@@ -338,7 +344,7 @@ function install() {
     }
 
     if (reset || posts.length || !gallery.items.size) {
-      merge(posts, reset);
+      merge(posts, reset, previousBlock !== blockReason);
     } else if (previousBlock !== blockReason) {
       // A sign-in prompt can interrupt an existing feed without changing its photos.
       sendGroups([]);
@@ -435,9 +441,14 @@ function install() {
     const photo = source && adapter.viewer?.current(location.href);
 
     if (photo || (source && location.href === source.url)) {
-      const key =
-        photo &&
-        gallery.groups.get(photo.id)?.images.find((item) => item.position === photo.position)?.key;
+      const group = photo && gallery.groups.get(photo.id);
+
+      if (group && photo.liked !== undefined && group.liked !== photo.liked) {
+        group.liked = photo.liked;
+        sendGroups([group]);
+      }
+
+      const key = photo && group?.images.find((item) => item.position === photo.position)?.key;
 
       if (key !== activePhoto) {
         activePhoto = key;
@@ -530,6 +541,8 @@ function install() {
         'data-post-id',
         'data-preview-only',
         'data-slide-index',
+        'datetime',
+        ...(adapter.context.adapter === 'x' ? ['data-testid', 'aria-pressed'] : []),
       ],
     });
 

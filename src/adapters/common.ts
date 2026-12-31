@@ -13,7 +13,7 @@ import {
 
 type Context = Omit<Source, 'session' | 'revision'>;
 
-export type Found = Post & { anchor: Element; permalink?: string };
+export type Found = Post & { anchor: Element };
 
 export interface Adapter {
   context: Context;
@@ -26,7 +26,7 @@ export interface Adapter {
   feedPosition?(initial?: boolean): FeedPosition | undefined;
 
   viewer?: {
-    current(href: string): { id: string; position: number } | undefined;
+    current(href: string): { id: string; position: number; liked?: boolean } | undefined;
     sync(item: Item, signal: AbortSignal): void;
     open(item: Item, signal: AbortSignal): Promise<string | undefined>;
     close(): Promise<string | undefined>;
@@ -34,7 +34,7 @@ export interface Adapter {
 
   region?(element: Element): Element;
 
-  compare?(a: Element, b: Element): number;
+  createComparator?(): (a: Element, b: Element) => number;
 
   keepMountedPost?(id: string, alreadyInFeed: boolean): boolean;
 
@@ -73,6 +73,13 @@ export function regions(root: ParentNode, selector: string): Element[] {
 export function text(element?: Element | null) {
 
   return element?.textContent?.trim().replace(/\s+/g, ' ') ?? '';
+}
+
+export function postDate(card?: Element | null) {
+
+  const date = card?.querySelector('time[datetime]')?.getAttribute('datetime');
+
+  return date && Number.isFinite(Date.parse(date)) ? date : undefined;
 }
 
 export function absolute(value?: string | null) {

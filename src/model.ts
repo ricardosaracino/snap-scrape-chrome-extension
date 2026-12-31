@@ -69,6 +69,8 @@ export interface Post<T = Media> {
   id: string;
   title: string;
   author: string;
+  postedAt?: string;
+  liked?: boolean;
   images: T[];
 }
 

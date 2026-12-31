@@ -18,7 +18,7 @@ import {
   filename,
   fingerprint,
   isLive,
-  pending,
+  pendingEntries,
   prefix,
   progress,
   type Batch,
@@ -362,9 +362,7 @@ export class Queue {
       }
     }
 
-    const added = (options.bottomUp ? keys.toReversed() : keys)
-      .filter((key) => !busy.has(key))
-      .map((key, index) => pending(key, batch.entries.length + index));
+    const added = pendingEntries(keys, options, batch.entries.length, busy);
 
     if (added.length) {
       batch.entries.push(...added);
