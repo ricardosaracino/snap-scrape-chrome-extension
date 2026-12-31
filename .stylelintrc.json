@@ -1,5 +1,7 @@
 {
-  "extends": ["stylelint-config-recommended-scss"],
+  "extends": [
+    "stylelint-config-recommended-scss"
+  ],
   "ignoreFiles": [
     ".angular/**",
     "coverage/**",
@@ -12,7 +14,11 @@
     "nesting-selector-no-missing-scoping-root": [
       true,
       {
-        "ignoreAtRules": ["custom-variant", "mixin", "utility"]
+        "ignoreAtRules": [
+          "custom-variant",
+          "mixin",
+          "utility"
+        ]
       }
     ],
     "no-empty-source": null,

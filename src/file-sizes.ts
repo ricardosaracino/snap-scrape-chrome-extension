@@ -47,7 +47,8 @@ export class FileSizes {
   constructor(
     private adapter: Adapter,
     private report: (key: string, bytes: number) => void,
-  ) {}
+  ) {
+  }
 
   stop() {
 

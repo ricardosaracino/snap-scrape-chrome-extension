@@ -100,7 +100,7 @@ export const generic: Site = {
     const handle = xHosts.includes(url.hostname)
       ? ''
       : document.querySelector<HTMLMetaElement>('meta[name="author"]')?.content?.trim() ||
-        url.hostname;
+      url.hostname;
 
     const mounted = new Map<string, WeakRef<HTMLImageElement>>();
 

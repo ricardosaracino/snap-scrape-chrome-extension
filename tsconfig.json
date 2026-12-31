@@ -3,7 +3,9 @@
     "strict": true,
     "target": "ES2024",
     "module": "preserve",
-    "types": ["chrome"],
+    "types": [
+      "chrome"
+    ],
     "noEmit": true,
     "skipLibCheck": true,
     "isolatedModules": true,
@@ -12,5 +14,8 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "tests/**/*.ts"
+  ]
 }

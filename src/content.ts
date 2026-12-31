@@ -295,26 +295,26 @@ function install() {
     const posts = blockReason
       ? []
       : roots
-          .flatMap((root) => adapter.discover(root))
-          .filter((post) => {
+        .flatMap((root) => adapter.discover(root))
+        .filter((post) => {
 
-            const old = previous.get(post.anchor);
+          const old = previous.get(post.anchor);
 
-            if (
-              old &&
-              old.id === post.id &&
-              !adapter.keepMountedPost?.(post.id, gallery.groups.has(post.id)) &&
-              old.title === post.title &&
-              old.images.length === post.images.length &&
-              old.images.every((image, i) => image.thumbnail === post.images[i].thumbnail)
-            ) {
-              return false;
-            }
+          if (
+            old &&
+            old.id === post.id &&
+            !adapter.keepMountedPost?.(post.id, gallery.groups.has(post.id)) &&
+            old.title === post.title &&
+            old.images.length === post.images.length &&
+            old.images.every((image, i) => image.thumbnail === post.images[i].thumbnail)
+          ) {
+            return false;
+          }
 
-            previous.delete(post.anchor);
+          previous.delete(post.anchor);
 
-            return true;
-          });
+          return true;
+        });
 
     // Start the page's original-link lookup before checking the gallery against saved files.
     if (posts.length && adapter.expand) {

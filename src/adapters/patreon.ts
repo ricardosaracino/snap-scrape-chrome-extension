@@ -195,8 +195,8 @@ function slide(image: HTMLImageElement, position: number, single?: string): Medi
 
   const matchingSources = identity
     ? [absolute(image.getAttribute('src')), absolute(image.currentSrc)].filter(
-        (url) => url && mediaId(url) === identity,
-      )
+      (url) => url && mediaId(url) === identity,
+    )
     : [];
 
   const candidates = new Set([

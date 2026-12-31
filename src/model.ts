@@ -88,7 +88,7 @@ export type Group = Post<Item>;
 export type Resolution = (
   | { kind: 'ready'; url: string; width: number; height: number; author?: string }
   | { kind: 'noHighRes' | 'cancelled' | 'unavailable' | 'error'; reason?: string }
-) & {
+  ) & {
   diagnostics?: { previewOnly: boolean; candidateCount: number };
 };
 

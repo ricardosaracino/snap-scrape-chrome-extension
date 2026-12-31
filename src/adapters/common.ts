@@ -185,8 +185,8 @@ export function fullLink(element: Element) {
   const url = parseWebUrl(link?.getAttribute('href'), document.baseURI);
 
   return url &&
-    !url.pathname.split('/').pop()?.includes(':') &&
-    (urlFormat(url) || link?.type.startsWith('image/') || link?.hasAttribute('download'))
+  !url.pathname.split('/').pop()?.includes(':') &&
+  (urlFormat(url) || link?.type.startsWith('image/') || link?.hasAttribute('download'))
     ? url.href
     : undefined;
 }
