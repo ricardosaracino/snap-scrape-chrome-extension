@@ -1,6 +1,6 @@
 # Snap Scrape Privacy Policy
 
-Last updated December 24, 2026
+Last updated 2026-12-24
 
 Snap Scrape helps you find and save images from a tab you choose. Clicking its toolbar action starts a scan in that tab. The extension runs on your device and has no backend, advertising or analytics. It does not send the developer your browsing activity, image links or files.
 

@@ -1,9 +1,23 @@
-# Project rules
+# Agent instructions for Snap Scrape
+
+## Start here
+
+[README](README.md) · [Privacy policy](PRIVACY.md) · [License](LICENSE.md) · [Changelog](CHANGES.md)
+
+Run `git status --short` and review the relevant diff before editing. Preserve unrelated changes.
+
+| Task                 | Where to start                                                                                                                                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Image discovery      | Trace the [content script](src/content.ts) and [site adapters](src/adapters/index.ts) into the [gallery](src/gallery.ts). Compare a site-specific case with the generic fallback.                                     |
+| Selection and saving | Check [panel state](src/panel/index.ts), [per-tab state](src/worker/tabs.ts) and the [queue](src/worker/queue.ts) together. Test cancellation and retry with a partial batch.                                         |
+| Verification         | Use `npm run lint`, `npm test` and `npm run test:browser` as applicable. [The build](scripts/build.mjs) reads `LICENSE.md` and renders the privacy page. [Packaging](scripts/package.mjs) checks the standalone copy. |
+
+## Project scope
 
 - Never modify another project. Limit edits and automated fixes to this repository.
 - Keep consecutive JavaScript and TypeScript imports together without blank lines, including type-only imports, side-effect imports, and CommonJS `require()` declarations. Preserve the blank line after the import block.
 
-## UI Consistency
+## UI consistency
 
 - Follow the existing design system and visual conventions.
 - Reference similar screens and components before implementing changes.
@@ -15,16 +29,16 @@
 - Do not introduce new visual conventions or redesign unrelated elements unless explicitly requested.
 - Verify visual consistency and check for regressions before completing changes.
 
-# TypeScript changes
+## TypeScript changes
 
 Whenever you create or edit a `.ts`, `.tsx`, `.mts`, or `.cts` file, run the following steps before handing back the work. Include tests and declaration files. Run commands from the owning package directory.
 
-## Before editing
+### Before editing
 
 - Read `package.json`, the applicable `.editorconfig` files, and the project's Prettier and lint configurations. Use the project's package manager, local tools, plugins, and ignore rules.
 - Resolve EditorConfig settings per file. Honour nested overrides, test exceptions, and `unset` values. Follow applicable JetBrains `ij_typescript_*` settings for imports, quotes, semicolons, and braces when writing code.
 
-## After editing
+### After editing
 
 1. **Format the changed files.** Run `npm exec --no -- prettier --write` followed by the quoted paths of the TypeScript files you changed. Keep EditorConfig support enabled. Avoid repository-wide writes.
 2. **Lint the project.** Run `npm run lint`. If the script is missing, run the configured local linter on the changed files, preserving project flags such as `--type-aware`. Fix issues introduced by your changes. Use `lint:fix` only if it can limit writes to the intended files.
@@ -35,7 +49,13 @@ Repeat the checks after any fixes. Review the diff and preserve unrelated edits.
 
 In the final response, briefly report which checks passed, failed, or could not run. Identify any pre-existing failures or conflicting rules separately.
 
-## Commit Messages
+## Documentation and handoff
+
+- Keep the README introduction and navigation above the detailed sections. Preserve section anchors, examples and third-party notices. The bundled policy supports headings, paragraphs and inline HTTPS links.
+- Check relative links, heading targets and the final diff. Keep policy wording and licensing terms intact during layout changes.
+- Summarize the change, checks run, remaining risks and next step if work is unfinished. Identify the site adapter, selection mode and download outcome tested.
+
+## Commit messages
 
 - Never create or amend a Git commit.
 - Leave all changes uncommitted for manual review.

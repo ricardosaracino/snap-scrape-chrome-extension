@@ -2,11 +2,11 @@
 
 Snap Scrape collects images from the current tab in Chrome’s side panel. Click a thumbnail to save one image, drag across several to save them together, or turn on **Batch Mode** to review your choices before downloading.
 
-[**Install Snap Scrape from the Chrome Web Store**](https://chromewebstore.google.com/detail/snap-scrape/phjhhaebghiidafogammhkgmnodakgfa)
+**[Install Snap Scrape from the Chrome Web Store](https://chromewebstore.google.com/detail/snap-scrape/phjhhaebghiidafogammhkgmnodakgfa)** · [Install from source](#install-from-source) · [Gallery controls](#gallery-controls) · [Batch Mode](#batch-mode) · [Settings](#settings) · [Duplicates](#duplicate-downloads) · [Development](#development) · [Store release](#chrome-web-store-release)
+
+[Privacy policy](PRIVACY.md) · [MIT license](LICENSE.md) · [Agent guide](AGENTS.md) · [Changelog](CHANGES.md)
 
 To find a missing image, choose **Settings → Rescan Page**. By default, new tabs use your latest zoom, filters and download preferences. Each tab keeps its own selection.
-
-[Install from source](#install-from-source) · [Gallery controls](#gallery-controls) · [Batch Mode](#batch-mode) · [Settings](#settings) · [Duplicates](#duplicate-downloads) · [Development](#development) · [Store release](#chrome-web-store-release) · [Privacy](#privacy) · [License](#license)
 
 <p align="center">
   <a href="assets/screenshots/panel-drag.png"><img src="assets/screenshots/panel-drag.png" width="48%" alt="Drag selection around eight photos in the Snap Scrape side panel"></a>
@@ -46,7 +46,7 @@ The gallery fills the side panel. Scroll to browse images while the controls flo
 When a post heading scrolls out of view, its name stays pinned beside the gallery controls. In **Batch Mode**, the pinned heading also has a checkbox for selecting the whole post.
 
 | Gesture                          | Result                                                                                                                                 |
-|----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Click, **Space** or **Enter**    | Toggle a thumbnail unless it is downloading. A fuchsia outline marks a selection.                                                      |
 | **Shift-click**                  | Extend the previous click across a range, including across posts. If the first click deselected an image, the range is deselected too. |
 | Drag                             | Replace the selection with the images inside the box. Drag near the top or bottom to scroll.                                           |
@@ -104,7 +104,7 @@ Open **Settings** with the three horizontal lines beside **Close panel**. If an 
 Turn on **Batch Mode** to enable **Select new images** and **Sequential download**.
 
 | Setting                 | What changes when enabled                                                                                                   |
-|-------------------------|-----------------------------------------------------------------------------------------------------------------------------|
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | **Batch Mode**          | Lets you review your selection before clicking Download. When off, a click or drag starts downloading right away.           |
 | **Select new images**   | Automatically selects images discovered later in this feed. Existing selections stay unchanged.                             |
 | **Sequential download** | Waits for Chrome to finish each file before starting the next. A failure stops the batch. A skipped image lets it continue. |
@@ -156,7 +156,7 @@ On X and Twitter, each filename starts with the post author’s handle without t
 ## Site support
 
 | Page                                       | How Snap Scrape finds images                                                                                                                                                        |
-|--------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Patreon creator feeds and individual posts | Matches slides to files by post and image ID. Checks again for signed originals at download time and skips recognized resizes and preview-only images.                              |
 | X and Twitter                              | Shows photos from profiles, Media grids, statuses, timelines and searches in one continuous grid. Finds extra photos behind a thumbnail and keeps them when you return to the grid. |
 | Other HTTP and HTTPS pages                 | Uses the image the browser displays in each `<img>` element, with fallbacks for lazy loading. This can include icons and avatars. Links to larger files are ignored.                |
@@ -197,14 +197,14 @@ The Chromium test exercises the native side panel, drag selection, a 5,000-image
 - The [panel](src/panel/index.ts) handles settings and download prompts. Its [grid](src/panel/grid.ts) renders rows around the viewport and handles selections.
 - The [worker](src/worker/index.ts) connects Chrome’s download events to [per-tab queues](src/worker/queue.ts). The [shared pool](src/worker/pool.ts) limits concurrency and checks active transfers. The [session store](src/worker/store.ts) saves queue progress, timestamps and up to 64 URL fingerprints per SHA-256 first byte across 256 buckets.
 - The [build script](scripts/build.mjs) reads the Chrome target and icon paths from [the manifest](src/manifest.json). It lists the files to package so leftover files in `dist/` stay out of the ZIP. Store graphics, social previews, artwork and favicons live under `assets`.
-- Formatting and lint rules are adapted from [Snap Copy](https://github.com/ricardosaracino/snap-copy).
+- Formatting and lint rules are adapted from [Snap Copy](https://github.com/ricardosaracino/snap-copy-web).
 
 ### Regenerate screenshots
 
 Run both commands after changing the visible UI. Each builds the extension and opens a [local gallery](tests/fixtures/gallery.html) of [15 photos](tests/fixtures/photos/README.md). The capture script zooms out one step to 128 px to fit five columns and turns off **Ignore small images** in its temporary profile to include the 320 px photos. It saves seven photos, verifies the count and removes the temporary files. The photos and screenshots stay out of `dist/`.
 
 | Command                     | Output                                                                                                                                                                                              |
-|-----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run screenshots`       | Four [side panel screenshots](assets/screenshots) for this guide.                                                                                                                                   |
 | `npm run screenshots:store` | [Four 1280 × 800 listing screenshots](STORE.md#listing-screenshots) as PNGs in `assets/store/` and upload-ready JPEGs in `release/screenshots/`, plus two promotional graphics and the 128 px icon. |
 
@@ -226,6 +226,6 @@ Read the [Snap Scrape privacy policy](PRIVACY.md) for details on [local storage]
 
 ## License
 
-Snap Scrape is licensed under the [MIT License](LICENSE.md). © 2026 Ricardo Saracino.
+[MIT License](LICENSE.md) · Copyright © 2026 Ricardo Saracino
 
 Open Sans is distributed under the SIL Open Font License 1.1. The extension includes both license notices.
