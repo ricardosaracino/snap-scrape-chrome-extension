@@ -104,7 +104,7 @@ const printer = {
       const before = path.isFirst
         ? padStart
         : !canGroup(path.previous, path.node, inControlFlow, options.originalText) &&
-        !util.isNextLineEmpty(options.originalText, options.locEnd(path.previous));
+          !util.isNextLineEmpty(options.originalText, options.locEnd(path.previous));
 
       const after = path.isLast && padEnd;
 

@@ -172,8 +172,7 @@ export class Queue {
     private store: Store,
     private effects: Effects,
     private pool = new DownloadPool(),
-  ) {
-  }
+  ) {}
 
   // Batch lifecycle and sequential downloads retain their original ordering.
   private run<T>(task: () => Promise<T>) {
@@ -476,12 +475,12 @@ export class Queue {
           const file =
             entry.downloadId === undefined
               ? await this.effects
-                .recover(
-                  entry,
-                  claimed,
-                  this.pool.recovering.get(entry.fingerprint ?? '') === null,
-                )
-                .catch(() => undefined)
+                  .recover(
+                    entry,
+                    claimed,
+                    this.pool.recovering.get(entry.fingerprint ?? '') === null,
+                  )
+                  .catch(() => undefined)
               : await lookups.get(entry.downloadId);
 
           if (file) {
@@ -618,7 +617,7 @@ export class Queue {
       this.stopRequested !== batch.id &&
       this.active.size < limit &&
       this.cursor < batch.entries.length
-      ) {
+    ) {
       const entry = batch.entries[this.cursor];
 
       if (entry.state === 'pending') {

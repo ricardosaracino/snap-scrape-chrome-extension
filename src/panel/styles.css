@@ -144,8 +144,9 @@ button {
   padding: 5px;
   cursor: pointer;
   border-radius: 6px;
-  transition: background-color 120ms ease,
-  color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .gallery-controls button {
@@ -315,8 +316,9 @@ body:has(#options-menu:popover-open) #options {
 
 #loading[hidden] {
   opacity: 0;
-  transition: opacity 200ms,
-  display 200ms allow-discrete;
+  transition:
+    opacity 200ms,
+    display 200ms allow-discrete;
 }
 
 #loading::before {

@@ -7,39 +7,20 @@
   "overrides": [
     {
       "files": "*.ts",
-      "excludeFiles": [
-        "**/*.{spec,test}.*",
-        "**/{test,tests,__tests__}/**"
-      ],
+      "excludeFiles": ["**/*.{spec,test}.*", "**/{test,tests,__tests__}/**"],
       "options": {
-        "plugins": [
-          "@ianvs/prettier-plugin-sort-imports",
-          "./scripts/block-spacing.cjs"
-        ],
-        "importOrder": [
-          "<BUILTIN_MODULES>",
-          "<THIRD_PARTY_MODULES>",
-          "^\\.\\./",
-          "^\\./"
-        ],
-        "importOrderParserPlugins": [
-          "typescript",
-          "decorators-legacy"
-        ],
+        "plugins": ["@ianvs/prettier-plugin-sort-imports", "./scripts/block-spacing.cjs"],
+        "importOrder": ["<BUILTIN_MODULES>", "<THIRD_PARTY_MODULES>", "^\\.\\./", "^\\./"],
+        "importOrderParserPlugins": ["typescript", "decorators-legacy"],
         "importOrderTypeScriptVersion": "6.0.0"
       }
     },
     {
       "files": "*.{js,mjs,cjs}",
-      "excludeFiles": [
-        "**/*.{spec,test}.*",
-        "**/{test,tests,__tests__}/**"
-      ],
+      "excludeFiles": ["**/*.{spec,test}.*", "**/{test,tests,__tests__}/**"],
       "options": {
         "parser": "espree",
-        "plugins": [
-          "./scripts/block-spacing.cjs"
-        ]
+        "plugins": ["./scripts/block-spacing.cjs"]
       }
     },
     {

@@ -112,8 +112,8 @@ export function xViewer(
   skipPhoto: SkipPhoto,
 ): NonNullable<Adapter['viewer']> &
   Pick<Adapter, 'scrollFeed' | 'feedPosition'> & {
-  remember(id: string, image: HTMLImageElement): void;
-} {
+    remember(id: string, image: HTMLImageElement): void;
+  } {
 
   // Keep the last known bounds for unloaded posts, but follow only live images on X.
   const positions = new Map<string, number>();

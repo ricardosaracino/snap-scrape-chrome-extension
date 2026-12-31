@@ -128,9 +128,9 @@ export function readGridPhotos(ids: string[]): GridPhotos[] {
         const { width, height } = original_info ?? {};
 
         return Number.isSafeInteger(width) &&
-        width > 0 &&
-        Number.isSafeInteger(height) &&
-        height > 0
+          width > 0 &&
+          Number.isSafeInteger(height) &&
+          height > 0
           ? { width, height }
           : null;
       });
