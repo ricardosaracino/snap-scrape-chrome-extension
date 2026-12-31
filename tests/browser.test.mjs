@@ -547,6 +547,12 @@ async function checkFeedScroll(panel, page) {
   assert.equal(page.url(), timeline);
 }
 
+// CDP can acknowledge a scroll before Chromium has painted the virtual rows.
+// Wait for the panel to render before measuring a tile or sending the next gesture.
+async function panelPaint(panel) {
+  await panel.inspect('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+}
+
 async function checkGalleryReversal(panel, page) {
   // Isolate the target change from animation timing at each zoom level.
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -554,6 +560,7 @@ async function checkGalleryReversal(panel, page) {
   const sourceTop = () => page.evaluate(() => document.scrollingElement.scrollTop);
   await panel.inspect(`${viewport}.scrollTop = 1300`);
   await until(async () => await sourceTop() > 0, 'scrolling to the middle of the Media grid');
+  await panelPaint(panel);
   const start = await sourceTop();
   const point = await panel.inspect(`(() => {
     const view = ${viewport}.getBoundingClientRect();
@@ -561,11 +568,17 @@ async function checkGalleryReversal(panel, page) {
       .find(rect => rect.left < 160 && rect.top > view.top + 160);
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   })()`);
-  const turn = (deltaY) => panel.send('Input.dispatchMouseEvent', {
-    type: 'mouseWheel', ...point, deltaX: 0, deltaY, modifiers: 0,
-  });
+  const turn = async (deltaY) => {
+    const before = await panel.inspect(`${viewport}.scrollTop`);
+    await panel.send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel', ...point, deltaX: 0, deltaY, modifiers: 0,
+    });
+    await until(() => panel.inspect(`${viewport}.scrollTop === ${before + deltaY}`),
+      'the gallery moves ' + deltaY + ' px from ' + before);
+    await panelPaint(panel);
+  };
   await turn(-2);
-  await until(async () => await sourceTop() < start, 'a small reversal moves X up');
+  await until(async () => await sourceTop() < start, 'a small reversal moves X up from ' + start);
   const reversed = await sourceTop();
   assert.ok(start - reversed < 64, 'reversing by two pixels should not skip a row on X');
   await turn(2);
@@ -685,14 +698,32 @@ async function checkDenseMediaScroll(panel, page) {
   await panel.count(0, photos.length);
   await checkScrollSync(panel, true);
   const viewport = 'document.querySelector("#viewport")';
-  const visible = (index) => page.locator('main img').nth(index).evaluate((image) => {
-    const rect = image.getBoundingClientRect();
-    return rect.top >= 0 && rect.bottom <= globalThis.innerHeight;
-  });
+  async function waitForPhoto(index, description) {
+    await panelPaint(panel);
+    const photo = page.locator('main img').nth(index);
+    let bounds;
+    try {
+      await until(async () => {
+        bounds = await photo.evaluate((image) => {
+          const { top, bottom } = image.getBoundingClientRect();
+          return { top, bottom, height: globalThis.innerHeight, scroll: globalThis.scrollY };
+        });
+        return bounds.top >= 0 && bounds.bottom <= bounds.height;
+      }, description);
+    } catch (error) {
+      const gallery = await panel.inspect(`(() => {
+        const { scrollTop, scrollHeight, clientHeight } = ${viewport};
+        return { scrollTop, scrollHeight, clientHeight };
+      })()`);
+      error.message += ' ' + JSON.stringify({ index, bounds, gallery });
+      throw error;
+    }
+  }
   for (const size of [160, 128, 96, 64]) {
     if (size !== 160) {
       await panel.click('#smaller');
     }
+    await panelPaint(panel);
     assert.equal(await panel.inspect('document.querySelector(".tile").offsetWidth'), size);
     await checkThumbnailCorner(panel, '.open-photo', 'bottom', size === 64 ? 6 : 8);
     if (size === 64) {
@@ -705,13 +736,13 @@ async function checkDenseMediaScroll(panel, page) {
       view.scrollTop = row.offsetTop + row.offsetHeight - view.clientHeight;
       return Number(row.lastElementChild.querySelector('.open-photo').dataset.number) - 1;
     })()`);
-    await until(() => visible(last), 'X reveals the lower right photo at ' + size + ' px');
+    await waitForPhoto(last, 'X reveals the lower right photo at ' + size + ' px');
     await panel.inspect(`${viewport}.scrollTop = 0`);
-    await until(() => visible(0), 'X reveals the upper left photo at ' + size + ' px');
+    await waitForPhoto(0, 'X reveals the upper left photo at ' + size + ' px');
     await panel.inspect(`${viewport}.scrollTop = ${viewport}.scrollHeight`);
-    await until(() => visible(photos.length - 1), 'X catches up to the last photo at ' + size + ' px');
+    await waitForPhoto(photos.length - 1, 'X catches up to the last photo at ' + size + ' px');
     await panel.inspect(`${viewport}.scrollTop = 0`);
-    await until(() => visible(0), 'X returns to the first photo at ' + size + ' px');
+    await waitForPhoto(0, 'X returns to the first photo at ' + size + ' px');
     if (size === 160 || size === 128) {
       await checkGalleryReversal(panel, page);
     }
@@ -719,7 +750,7 @@ async function checkDenseMediaScroll(panel, page) {
   await panel.size(1200, 900);
   assert.ok(await panel.inspect(`${viewport}.scrollHeight === ${viewport}.clientHeight`));
   await wheel(panel, 100);
-  await until(() => visible(photos.length - 1), 'one wheel gesture catches up when all thumbnails fit');
+  await waitForPhoto(photos.length - 1, 'one wheel gesture catches up when all thumbnails fit');
   await panel.count(0, photos.length);
   await resetZoom(panel);
   assert.equal(await panel.inspect('document.querySelector(".tile").offsetWidth'), 160);
